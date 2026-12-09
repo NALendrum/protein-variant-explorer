@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Protein Variant Explorer (prototype)</title>
+</head>
+<body>
+  <header>
+    <h1>Protein Variant Explorer</h1>
+    <p class="tag">See where a genetic change lands on a protein's 3D shape, and why it might matter.</p>
+    <form id="search">
+      <input id="variant" placeholder="e.g. TP53 R175H" autocomplete="off" />
+      <button type="submit">Explore</button>
+    </form>
+    <div class="gallery">
+      Try: <button data-variant="TP53 R175H">TP53 R175H (cancer)</button>
+      <button data-variant="HBB E7V">HBB E7V (sickle cell)</button>
+    </div>
+    <div id="status" class="status"></div>
+  </header>
+  <main>
+    <div id="viewer"></div>
+    <aside id="panel"></aside>
+  </main>
+  <footer>Built on Ensembl VEP, AlphaMissense, ClinVar, UniProt, AlphaFold DB and Mol*.</footer>
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>

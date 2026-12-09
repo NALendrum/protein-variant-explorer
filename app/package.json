@@ -1,0 +1,19 @@
+{
+  "name": "protein-variant-explorer",
+  "version": "1.0.0",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -p . && vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "molstar": "^5.13.1"
+  },
+  "devDependencies": {
+    "sass": "^1.109.0",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.2"
+  },
+  "private": true,
+  "type": "module"
+}
