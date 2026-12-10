@@ -1,0 +1,14 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "protein-variant-explorer",
+  // Bump to today's date when you change runtime behaviour; pins the Workers runtime.
+  "compatibility_date": "2026-12-10",
+  // Static-assets-only Worker: Cloudflare serves ./dist directly, no Worker script yet.
+  // When the AI-narration tier (ADR 0003) lands, add:
+  //   "main": "src/worker.ts",
+  //   "assets": { "directory": "./dist", "binding": "ASSETS" }
+  // and route "/api/*" in the Worker, deferring everything else to env.ASSETS.fetch().
+  "assets": {
+    "directory": "./dist"
+  }
+}
