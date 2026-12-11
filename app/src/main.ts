@@ -7,6 +7,7 @@ import type { Beat } from './morph';
 import { beatAt } from './morph';
 import { stageAt, zoomProgress } from './zoom';
 import { parseVariant, AA_NAME } from './parse';
+import { fetchNarration, narrationHtml } from './narration-view';
 import { emptyStateHtml, friendlyError, loadingHtml } from './states';
 import { onFibreSkipped, showMorph, showVariant } from './viewer';
 
@@ -92,7 +93,11 @@ function setLoading(step: string) {
   status.innerHTML = loadingHtml(step);
 }
 
+/** Bumped per run, so a slow narration never lands on the next variant's page. */
+let runId = 0;
+
 async function run(query: string) {
+  const thisRun = ++runId;
   panel.innerHTML = '';
   try {
     // A curated entry wins: it knows the numbering Ensembl accepts, so someone
@@ -148,7 +153,17 @@ async function run(query: string) {
           · <a href="https://alphafold.ebi.ac.uk/entry/${vep.uniprot}" target="_blank" rel="noopener">AlphaFold model</a></dd>
         ${vep.rsid ? `<dt>Variant ID</dt><dd><a href="https://www.ncbi.nlm.nih.gov/snp/${vep.rsid}" target="_blank" rel="noopener">${vep.rsid}</a></dd>` : ''}
       </dl>
+      ${entry ? '<div id="narration" aria-live="polite"><p class="narration-loading">Fetching an AI-worded summary of these facts…</p></div>' : ''}
       <p class="disclaimer">For learning only. This is not medical advice and can't tell you about your own health.</p>`;
+
+    // AI narration sits beside the facts, never instead of them (ADR 0002),
+    // and never holds up the morph.
+    if (entry) {
+      void fetchNarration(entry.id, location.href).then(n => {
+        const slot = document.getElementById('narration');
+        if (thisRun === runId && slot) slot.innerHTML = narrationHtml(n);
+      });
+    }
 
     // A curated entry with pre-computed frames gets the scrubbable morph;
     // everything else gets the static highlight.

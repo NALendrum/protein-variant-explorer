@@ -377,3 +377,32 @@ footer {
 @media (prefers-reduced-motion: reduce) {
   * { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; }
 }
+
+/* ---------- AI narration (ADR 0002, #29) ---------- */
+.narration {
+  margin-top: var(--sp-4);
+  padding: var(--sp-3) var(--sp-4);
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--focus);
+  border-radius: var(--radius-s);
+}
+.narration h3 {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  margin: 0 0 var(--sp-2);
+  font-size: var(--fs-base);
+}
+.ai-tag {
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  padding: 2px var(--sp-2);
+  border-radius: 999px;
+  color: var(--focus);
+  border: 1px solid currentColor;
+}
+.narration p { margin: 0 0 var(--sp-2); }
+.narration .narration-note { margin: 0; font-size: var(--fs-xs); color: var(--ink-3); }
+.narration-loading { font-size: var(--fs-s); color: var(--ink-3); }
