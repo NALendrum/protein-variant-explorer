@@ -9,7 +9,7 @@
 // (ADR 0003), and an open wildcard would let any site on the internet spend
 // it for us.
 
-import { fetchAlphaFold, fetchFeatures, fetchVep } from '../src/api';
+import { fetchFeatures, fetchVep } from '../src/api';
 import { placeOnProtein } from '../src/explain';
 import { narrationFacts } from '../src/facts';
 import type { GalleryEntry } from '../src/gallery';
@@ -27,8 +27,10 @@ export interface Env {
 async function loadFacts(entry: GalleryEntry) {
   const v = parseVariant(entry.query);
   const vep = await fetchVep(v);
-  const [af, uni] = await Promise.all([fetchAlphaFold(vep.uniprot), fetchFeatures(vep.uniprot)]);
-  return narrationFacts(entry, v, vep, af.description, placeOnProtein(v.pos, uni.features));
+  // UniProt, not AlphaFold DB, for the protein's name: AlphaFold DB answers
+  // 403 to requests from a Worker.
+  const uni = await fetchFeatures(vep.uniprot);
+  return narrationFacts(entry, v, vep, uni.proteinName ?? v.gene, placeOnProtein(v.pos, uni.features));
 }
 
 export default {

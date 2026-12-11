@@ -65,7 +65,12 @@ export async function narrate(
   if (await kv.get(refusalKey(model.id, variant))) return { status: 'unavailable', reason: 'guardrail' };
 
   let facts: unknown;
-  try { facts = await deps.loadFacts(entry); } catch { return { status: 'unavailable', reason: 'facts-error' }; }
+  try {
+    facts = await deps.loadFacts(entry);
+  } catch (e) {
+    console.error(`narration facts for ${variant}:`, (e as Error)?.message ?? e); // for wrangler tail
+    return { status: 'unavailable', reason: 'facts-error' };
+  }
 
   let text: string;
   try {

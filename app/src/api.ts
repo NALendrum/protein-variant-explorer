@@ -93,12 +93,16 @@ const FEATURE_FIELDS = ['ft_domain', 'ft_dna_bind', 'ft_act_site', 'ft_binding',
   'ft_zn_fing', 'ft_motif', 'ft_region'].join(',');
 
 /** UniProt: which parts of the protein are known to matter? */
-export async function fetchFeatures(uniprot: string): Promise<{ functionText?: string; features: Feature[] }> {
+export async function fetchFeatures(uniprot: string): Promise<{ functionText?: string; proteinName?: string; features: Feature[] }> {
   const data = await getJson<any>(
-    `https://rest.uniprot.org/uniprotkb/${uniprot}.json?fields=${FEATURE_FIELDS},cc_function`, 'UniProt');
+    `https://rest.uniprot.org/uniprotkb/${uniprot}.json?fields=${FEATURE_FIELDS},cc_function,protein_name`, 'UniProt');
   const features: Feature[] = (data.features ?? []).map((f: any) => ({
     type: f.type, start: f.location.start.value, end: f.location.end.value, description: f.description ?? '',
   }));
   const fn = (data.comments ?? []).find((c: any) => c.commentType === 'FUNCTION');
-  return { functionText: fn?.texts?.[0]?.value, features };
+  return {
+    functionText: fn?.texts?.[0]?.value,
+    proteinName: data.proteinDescription?.recommendedName?.fullName?.value,
+    features,
+  };
 }
