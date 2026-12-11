@@ -10,9 +10,13 @@ change does quietly. See CONTEXT.md decisions 18, 19, 23.
 `main` deploys green and the sickle-cell hero (`?v=HBB E7V`) works end to end:
 search, explanation, morph, fibre, cell.
 
-**Checked by:** every push to `main` auto-deploys via Workers Builds; after a
-change to the viewer or data path, load the hero on the deployed URL (or the
-local build in headless Chrome) before calling the work done.
+**Checked by:** deploys are **manual**: after a change lands on `main`, run
+`npm run deploy` in `app/` (it builds, then `wrangler deploy`s). Workers
+Builds is **not** connected: no commit on GitHub carries a Cloudflare check,
+and `wrangler deployments list` shows only CLI deploys (checked 2026-12-11,
+issue #21). After a change to the viewer or data path, load the hero on the
+deployed URL (or the local build in headless Chrome) before calling the work
+done. If Workers Builds is connected later, this section changes with it.
 
 ## 2. Red before green
 
@@ -51,8 +55,8 @@ Every claim on screen carries its standing:
 - Nothing reads as medical advice; the learner disclaimer stays.
 
 **Checked by:** the per-stage `source` lines in `zoom.ts` are unit-tested and
-rendered; the ADR 0002 hallucination guardrail test gates the narration
-feature; review of any new screen asks "what does the user think this image
+rendered; the ADR 0002 no-new-claim guardrail (`app/src/guardrail.ts`,
+`guardrail.test.ts`) gates the narration feature; review of any new screen asks "what does the user think this image
 is, and is that true?"
 
 ## 5. The quota stays ours
