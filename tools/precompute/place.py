@@ -1,0 +1,241 @@
+"""Pure-Python side-chain placer and morph-trajectory builder.
+
+Why this exists instead of PyMOL: no PyMOL build is available for the Python
+3.15 toolchain here (issue #5), and the long-term plan (CONTEXT decision 16)
+is a from-scratch rotamer placer anyway. This is that placer, in Python, with
+ideal internal coordinates rather than a rotamer library.
+
+It keeps the wild-type backbone and CB exactly as AlphaFold predicted them and
+only rebuilds the atoms beyond CB, so the mutant superimposes 1:1 on the wild
+type and the two can be interpolated atom-for-atom (the morph Mol* cannot
+compute for us -- see issue #2).
+
+Usage:
+    python3 place.py            # writes the hero HBB assets into app/public/structures
+"""
+
+from __future__ import annotations
+
+import os
+from typing import Any
+
+import numpy as np
+
+Atom = dict[str, Any]
+
+# Ideal internal coordinates for the side chains we can build, in angstroms and
+# degrees. `chi1` is the N-CA-CB-CG1 dihedral; Val's most populated rotamer is
+# trans (~175 degrees).
+IDEAL: dict[str, dict[str, Any]] = {
+    "VAL": {
+        "bond": 1.521,
+        "angle": 110.5,
+        "chi1": 175.0,
+        # CG2 sits one tetrahedral step round the CB from CG1.
+        "chi2_offset": -122.0,
+        "atoms": ("CG1", "CG2"),
+        "element": {"CG1": "C", "CG2": "C"},
+    },
+}
+
+BACKBONE = ("N", "CA", "C", "O")
+KEEP = BACKBONE + ("CB",)
+
+
+# --- geometry ---------------------------------------------------------------
+
+
+def angle(a: np.ndarray, b: np.ndarray, c: np.ndarray) -> float:
+    """Angle a-b-c in degrees."""
+    ba, bc = a - b, c - b
+    cos = np.dot(ba, bc) / (np.linalg.norm(ba) * np.linalg.norm(bc))
+    return float(np.degrees(np.arccos(np.clip(cos, -1.0, 1.0))))
+
+
+def dihedral(a: np.ndarray, b: np.ndarray, c: np.ndarray, d: np.ndarray) -> float:
+    """Signed dihedral a-b-c-d in degrees (IUPAC convention)."""
+    b0, b1, b2 = a - b, c - b, d - c
+    b1 /= np.linalg.norm(b1)
+    v = b0 - np.dot(b0, b1) * b1
+    w = b2 - np.dot(b2, b1) * b1
+    x = np.dot(v, w)
+    y = np.dot(np.cross(b1, v), w)
+    return float(np.degrees(np.arctan2(y, x)))
+
+
+def place_atom(
+    a: np.ndarray, b: np.ndarray, c: np.ndarray, bond: float, ang: float, dih: float
+) -> np.ndarray:
+    """Natural extension reference frame: position D given A-B-C and D's internals.
+
+    Returns the point at `bond` from C, making angle B-C-D of `ang`, and
+    dihedral A-B-C-D of `dih`.
+    """
+    ang_r, dih_r = np.radians(ang), np.radians(dih)
+    # D in the local frame built on C.
+    d2 = np.array(
+        [
+            -bond * np.cos(ang_r),
+            bond * np.cos(dih_r) * np.sin(ang_r),
+            bond * np.sin(dih_r) * np.sin(ang_r),
+        ]
+    )
+    bc = c - b
+    bc /= np.linalg.norm(bc)
+    n = np.cross(b - a, bc)
+    n /= np.linalg.norm(n)
+    m = np.array([bc, np.cross(n, bc), n]).T
+    return c + m @ d2
+
+
+# --- PDB I/O ----------------------------------------------------------------
+
+
+def parse_pdb(path: str) -> list[Atom]:
+    """Read ATOM records into a flat list of atoms, preserving file order."""
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), path)
+    atoms: list[Atom] = []
+    with open(path) as fh:
+        for line in fh:
+            if not line.startswith("ATOM"):
+                continue
+            atoms.append(
+                {
+                    "name": line[12:16].strip(),
+                    "resname": line[17:20].strip(),
+                    "chain": line[21],
+                    "resseq": int(line[22:26]),
+                    "xyz": np.array([float(line[30:38]), float(line[38:46]), float(line[46:54])]),
+                    "occ": float(line[54:60] or 1.0),
+                    "bfac": float(line[60:66] or 0.0),
+                    "element": line[76:78].strip() or line[12:16].strip()[0],
+                }
+            )
+    return atoms
+
+
+def _atom_line(serial: int, a: Atom) -> str:
+    name = a["name"]
+    # PDB column rule: 1-3 char names for C/N/O start in column 14.
+    nm = f" {name:<3}" if len(name) < 4 else name
+    return (
+        f"ATOM  {serial:5d} {nm}{a['resname']:>4} {a['chain']}{a['resseq']:4d}    "
+        f"{a['xyz'][0]:8.3f}{a['xyz'][1]:8.3f}{a['xyz'][2]:8.3f}"
+        f"{a['occ']:6.2f}{a['bfac']:6.2f}          {a['element']:>2}\n"
+    )
+
+
+def write_pdb(atoms: list[Atom], path: str) -> None:
+    with open(path, "w") as fh:
+        for i, a in enumerate(atoms, 1):
+            fh.write(_atom_line(i, a))
+        fh.write("END\n")
+
+
+def write_multimodel_pdb(frames: list[list[Atom]], path: str) -> None:
+    """Write frames as MODEL/ENDMDL records: one trajectory Mol* can scrub."""
+    with open(path, "w") as fh:
+        for n, frame in enumerate(frames, 1):
+            fh.write(f"MODEL     {n:4d}\n")
+            for i, a in enumerate(frame, 1):
+                fh.write(_atom_line(i, a))
+            fh.write("ENDMDL\n")
+        fh.write("END\n")
+
+
+# --- mutation ---------------------------------------------------------------
+
+
+def mutate_residue(atoms: list[Atom], resseq: int, target: str) -> list[Atom]:
+    """Replace one residue's side chain, keeping backbone and CB untouched."""
+    if target not in IDEAL:
+        raise ValueError(f"no ideal geometry for {target}")
+    spec = IDEAL[target]
+    site = {a["name"]: a for a in atoms if a["resseq"] == resseq}
+    missing = set(KEEP) - set(site)
+    if missing:
+        raise ValueError(f"residue {resseq} lacks {sorted(missing)}; cannot rebuild")
+
+    n, ca, cb = site["N"]["xyz"], site["CA"]["xyz"], site["CB"]["xyz"]
+    built: dict[str, np.ndarray] = {}
+    for i, name in enumerate(spec["atoms"]):
+        chi = spec["chi1"] + (0.0 if i == 0 else spec["chi2_offset"])
+        built[name] = place_atom(n, ca, cb, spec["bond"], spec["angle"], chi)
+
+    out: list[Atom] = []
+    for a in atoms:
+        if a["resseq"] != resseq:
+            out.append(a)
+            continue
+        if a["name"] not in KEEP:
+            continue  # drop the old side chain beyond CB
+        out.append({**a, "resname": target, "xyz": a["xyz"].copy()})
+        if a["name"] == "CB":
+            for name in spec["atoms"]:
+                out.append(
+                    {
+                        **a,
+                        "name": name,
+                        "resname": target,
+                        "xyz": built[name],
+                        "element": spec["element"][name],
+                    }
+                )
+    return out
+
+
+# --- morph ------------------------------------------------------------------
+
+
+def build_morph_frames(wt: list[Atom], mut: list[Atom], resseq: int, n: int = 9) -> list[list[Atom]]:
+    """Interpolate wild type -> mutant in `n` frames with identical atom order.
+
+    Every frame carries the mutant's atom set (so the trajectory has a constant
+    atom count, which Mol* requires). Atoms shared with the wild type start at
+    their wild-type position; atoms that exist only in the mutant start folded
+    onto CB and grow outward, which reads as the new side chain appearing.
+    """
+    if n < 2:
+        raise ValueError("a morph needs at least 2 frames")
+    wt_site = {a["name"]: a["xyz"] for a in wt if a["resseq"] == resseq}
+    cb = wt_site["CB"]
+
+    frames: list[list[Atom]] = []
+    for i in range(n):
+        t = i / (n - 1)
+        frame: list[Atom] = []
+        for a in mut:
+            if a["resseq"] == resseq:
+                start = wt_site.get(a["name"], cb)
+                xyz = (1.0 - t) * start + t * a["xyz"]
+            else:
+                xyz = a["xyz"]
+            frame.append({**a, "xyz": np.asarray(xyz, dtype=float)})
+        frames.append(frame)
+    return frames
+
+
+# --- hero asset build -------------------------------------------------------
+
+HERO = {
+    "uniprot": "P68871",
+    "resseq": 7,  # UniProt numbering; displayed as the historical Glu6
+    "target": "VAL",
+    "frames": 9,
+}
+
+
+def main() -> None:
+    here = os.path.dirname(os.path.abspath(__file__))
+    out = os.path.join(here, "..", "..", "app", "public", "structures")
+    wt = parse_pdb("../../app/public/structures/AF-P68871-F1-wt.pdb")
+    mut = mutate_residue(wt, HERO["resseq"], HERO["target"])
+    frames = build_morph_frames(wt, mut, HERO["resseq"], n=HERO["frames"])
+
+    write_pdb(mut, os.path.join(out, "AF-P68871-F1-E6V.pdb"))
+    write_multimodel_pdb(frames, os.path.join(out, "AF-P68871-F1-E6V-morph.pdb"))
+    print(f"wrote mutant ({len(mut)} atoms) and {len(frames)}-frame morph to {os.path.normpath(out)}")
+
+
+if __name__ == "__main__":
+    main()
