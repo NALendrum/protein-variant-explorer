@@ -7,6 +7,7 @@ import { StateTransforms } from 'molstar/lib/mol-plugin-state/transforms';
 import { MolScriptBuilder as MS } from 'molstar/lib/mol-script/language/builder';
 import { setSubtreeVisibility } from 'molstar/lib/mol-plugin/behavior/static/state';
 import { Mat4, Vec3 } from 'molstar/lib/mol-math/linear-algebra';
+import { Structure } from 'molstar/lib/mol-model/structure';
 import type { Feature } from './api';
 import { buildRbcMesh, toPly } from './cell';
 import { type LayerId, layerOpacity } from './layers';
@@ -87,6 +88,8 @@ export async function showVariant(el: HTMLElement, opts: {
  */
 export async function showMorph(el: HTMLElement, opts: {
   morphUrl: string; frames: number; pos: number;
+  /** Beat 3, the atom-to-cell zoom: a Story only. A Morph entry stops at the molecule. */
+  zoom: boolean;
 }): Promise<(progress: number) => Promise<void>> {
   const viewer = await getViewer(el);
   const plugin = viewer.plugin;
@@ -100,8 +103,10 @@ export async function showMorph(el: HTMLElement, opts: {
   // end. One scene with this flag beats a scene per scale: no second WebGL
   // context, no crossfade seam in the one continuous motion.
   // See docs/research/2026-12-11-multiscale-camera-in-molstar.md.
+  // A Morph entry has no zoom to own, so it hands the camera back to Mol*
+  // (the previous scene may have been the Story, which left it manual).
   plugin.canvas3d?.setProps({
-    camera: { manualReset: true },
+    camera: { manualReset: opts.zoom },
     cameraClipping: { far: true, minNear: 1 },
     sceneRadiusFactor: 2,
   });
@@ -128,6 +133,21 @@ export async function showMorph(el: HTMLElement, opts: {
       color: 'uniform',
       colorParams: { value: 0xe11d48 },
     });
+  }
+
+  // A Morph entry has no beat 3: the morph alone, on Mol*'s own camera.
+  if (!opts.zoom) {
+    const siteData = site?.cell?.obj?.data;
+    if (siteData) plugin.managers.camera.focusLoci(Structure.toStructureElementLoci(siteData), { extraRadius: 18 });
+    let shown = -1;
+    return async (progress: number) => {
+      const { modelIndex } = morphState(progress, opts.frames);
+      if (modelIndex === shown) return;
+      shown = modelIndex;
+      await plugin.build().to(model.ref)
+        .update(StateTransforms.Model.ModelFromTrajectory, old => ({ ...old, modelIndex }))
+        .commit();
+    };
   }
 
   // Beat 3's cell: generated here, handed to Mol* as a PLY blob so no binary

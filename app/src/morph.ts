@@ -73,9 +73,10 @@ export const MORPH_BEATS: Beat[] = [
   },
 ];
 
-export function beatAt(progress: number): Beat {
+/** `beats` defaults to the sickle cell Story's; a Morph entry passes its own. */
+export function beatAt(progress: number, beats: Beat[] = MORPH_BEATS): Beat {
   const t = clamp01(progress);
-  let current = MORPH_BEATS[0];
-  for (const b of MORPH_BEATS) if (t >= b.from) current = b;
+  let current = beats[0];
+  for (const b of beats) if (t >= b.from) current = b;
   return current;
 }

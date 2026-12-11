@@ -90,3 +90,19 @@ describe('beatAt', () => {
     }
   });
 });
+
+describe('beatAt with an entry\'s own beats (#22)', () => {
+  const own = [
+    { id: 'place' as const, from: 0, caption: 'a' },
+    { id: 'morph' as const, from: 0.5, caption: 'b' },
+  ];
+
+  it('uses the beats it is given', () => {
+    expect(beatAt(0.2, own).caption).toBe('a');
+    expect(beatAt(0.7, own).caption).toBe('b');
+  });
+
+  it('defaults to the sickle cell beats', () => {
+    expect(beatAt(0)).toBe(MORPH_BEATS[0]);
+  });
+});

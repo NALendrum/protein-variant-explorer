@@ -6,12 +6,15 @@ available locally (see issue #5).
 """
 
 import math
+import os
 import unittest
 
 import numpy as np
 
 from place import (
+    ENTRIES,
     IDEAL,
+    entry_paths,
     build_morph_frames,
     dihedral,
     angle,
@@ -175,6 +178,108 @@ class TestMorphFrames(unittest.TestCase):
             self.assertEqual(text.count("MODEL "), 9)
             self.assertEqual(text.count("ENDMDL"), 9)
             self.assertIn("VAL", text)
+
+
+KRAS_WT_PDB = "../../app/public/structures/AF-P01116-F1-wt.pdb"
+KRAS_RESSEQ = 12  # KRAS G12V: Gly12, same numbering in UniProt and the literature
+
+
+def _sites(struct):
+    by: dict[int, dict] = {}
+    for a in struct:
+        by.setdefault(a["resseq"], {})[a["name"]] = a["xyz"]
+    return by
+
+
+class TestGlycineGainsABetaCarbon(unittest.TestCase):
+    """Gly has no CB, so G12V must build one before it can build Val's gammas (#22)."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.wt = parse_pdb(KRAS_WT_PDB)
+        cls.mut = mutate_residue(cls.wt, KRAS_RESSEQ, "VAL")
+        cls.site = {a["name"]: a for a in cls.mut if a["resseq"] == KRAS_RESSEQ}
+
+    def test_wt_residue_is_glycine_without_cb(self):
+        wt = {a["name"]: a for a in self.wt if a["resseq"] == KRAS_RESSEQ}
+        self.assertTrue(all(a["resname"] == "GLY" for a in wt.values()))
+        self.assertNotIn("CB", wt)
+
+    def test_mutant_has_a_full_valine(self):
+        self.assertEqual(set(self.site), {"N", "CA", "C", "O", "CB", "CG1", "CG2"})
+        self.assertTrue(all(a["resname"] == "VAL" for a in self.site.values()))
+
+    def test_backbone_is_unchanged(self):
+        wt = {a["name"]: a for a in self.wt if a["resseq"] == KRAS_RESSEQ}
+        for name in ("N", "CA", "C", "O"):
+            np.testing.assert_allclose(self.site[name]["xyz"], wt[name]["xyz"], atol=1e-9)
+
+    def test_new_cb_matches_the_chirality_of_the_proteins_own_residues(self):
+        """An L-amino acid's CB sits on one side only; the protein's own CBs are the reference."""
+        real = [
+            dihedral(r["C"], r["N"], r["CA"], r["CB"]) for r in _sites(self.wt).values() if "CB" in r
+        ]
+        s = {k: v["xyz"] for k, v in self.site.items()}
+        built = dihedral(s["C"], s["N"], s["CA"], s["CB"])
+        self.assertAlmostEqual(built, float(np.median(real)), delta=3.0)
+
+    def test_new_cb_sits_at_a_real_bond_length(self):
+        d = float(np.linalg.norm(self.site["CB"]["xyz"] - self.site["CA"]["xyz"]))
+        self.assertAlmostEqual(d, 1.53, delta=0.01)
+
+    def test_atoms_follow_pdb_order_within_the_residue(self):
+        names = [a["name"] for a in self.mut if a["resseq"] == KRAS_RESSEQ]
+        self.assertEqual(names, ["N", "CA", "C", "O", "CB", "CG1", "CG2"])
+
+    def test_new_atoms_carry_element_and_do_not_clash(self):
+        others = np.array(
+            [a["xyz"] for a in self.mut if abs(a["resseq"] - KRAS_RESSEQ) > 1]
+        )
+        for g in ("CB", "CG1", "CG2"):
+            self.assertEqual(self.site[g]["element"], "C")
+            dmin = float(np.min(np.linalg.norm(others - self.site[g]["xyz"], axis=1)))
+            self.assertGreater(dmin, 2.2, f"{g} clashes at {dmin:.2f} A")
+
+    def test_morph_grows_the_whole_side_chain_out_of_ca(self):
+        frames = build_morph_frames(self.wt, self.mut, KRAS_RESSEQ, n=9)
+        ca = {a["name"]: a for a in self.wt if a["resseq"] == KRAS_RESSEQ}["CA"]["xyz"]
+        first = {a["name"]: a["xyz"] for a in frames[0] if a["resseq"] == KRAS_RESSEQ}
+        last = {a["name"]: a["xyz"] for a in frames[-1] if a["resseq"] == KRAS_RESSEQ}
+        for g in ("CB", "CG1", "CG2"):
+            np.testing.assert_allclose(first[g], ca, atol=1e-9)
+            np.testing.assert_allclose(last[g], self.site[g]["xyz"], atol=1e-9)
+
+
+class TestEntries(unittest.TestCase):
+    """place.py builds a list of gallery entries, not one hard-coded hero (#22)."""
+
+    def test_lists_the_hero_and_kras(self):
+        ids = [e["id"] for e in ENTRIES]
+        self.assertIn("hbb-sickle", ids)
+        self.assertIn("kras-g12v", ids)
+
+    def test_every_entry_targets_a_residue_the_placer_can_build(self):
+        for e in ENTRIES:
+            self.assertIn(e["target"], IDEAL, e["id"])
+
+    def test_hero_keeps_its_published_file_names(self):
+        hero = next(e for e in ENTRIES if e["id"] == "hbb-sickle")
+        p = entry_paths(hero)
+        self.assertEqual(os.path.basename(p["wt"]), "AF-P68871-F1-wt.pdb")
+        self.assertEqual(os.path.basename(p["mutant"]), "AF-P68871-F1-E6V.pdb")
+        self.assertEqual(os.path.basename(p["morph"]), "AF-P68871-F1-E6V-morph.pdb")
+
+    def test_kras_file_names(self):
+        kras = next(e for e in ENTRIES if e["id"] == "kras-g12v")
+        p = entry_paths(kras)
+        self.assertEqual(os.path.basename(p["mutant"]), "AF-P01116-F1-G12V.pdb")
+        self.assertEqual(os.path.basename(p["morph"]), "AF-P01116-F1-G12V-morph.pdb")
+
+    def test_each_entry_site_holds_the_residue_it_claims(self):
+        for e in ENTRIES:
+            wt = parse_pdb(entry_paths(e)["wt"])
+            names = {a["resname"] for a in wt if a["resseq"] == e["resseq"]}
+            self.assertEqual(names, {e["wt_res"]}, e["id"])
 
 
 if __name__ == "__main__":

@@ -11,7 +11,7 @@ type and the two can be interpolated atom-for-atom (the morph Mol* cannot
 compute for us -- see issue #2).
 
 Usage:
-    python3 place.py            # writes the hero HBB assets into app/public/structures
+    python3 place.py            # writes every ENTRIES item's assets into app/public/structures
 """
 
 from __future__ import annotations
@@ -37,6 +37,11 @@ IDEAL: dict[str, dict[str, Any]] = {
         "element": {"CG1": "C", "CG2": "C"},
     },
 }
+
+# Ideal CB for an L-amino acid, placed from the backbone when the wild type is
+# glycine and has none. Engh & Huber values; the C-N-CA-CB dihedral fixes the
+# hand (the HBB and KRAS AlphaFold models' own CBs sit at a median of ~-124).
+CB_IDEAL = {"bond": 1.530, "angle": 110.5, "dihedral": -122.6}
 
 BACKBONE = ("N", "CA", "C", "O")
 KEEP = BACKBONE + ("CB",)
@@ -147,21 +152,34 @@ def write_multimodel_pdb(frames: list[list[Atom]], path: str) -> None:
 
 
 def mutate_residue(atoms: list[Atom], resseq: int, target: str) -> list[Atom]:
-    """Replace one residue's side chain, keeping backbone and CB untouched."""
+    """Replace one residue's side chain, keeping backbone (and CB, if any) untouched.
+
+    A glycine has no CB, so one is built from the backbone at ideal geometry
+    before the target's own side-chain atoms are hung off it.
+    """
     if target not in IDEAL:
         raise ValueError(f"no ideal geometry for {target}")
     spec = IDEAL[target]
     site = {a["name"]: a for a in atoms if a["resseq"] == resseq}
-    missing = set(KEEP) - set(site)
+    missing = set(BACKBONE) - set(site)
     if missing:
         raise ValueError(f"residue {resseq} lacks {sorted(missing)}; cannot rebuild")
 
-    n, ca, cb = site["N"]["xyz"], site["CA"]["xyz"], site["CB"]["xyz"]
-    built: dict[str, np.ndarray] = {}
+    n, ca, c = site["N"]["xyz"], site["CA"]["xyz"], site["C"]["xyz"]
+    new: dict[str, np.ndarray] = {}
+    if "CB" in site:
+        cb = site["CB"]["xyz"]
+    else:
+        cb = place_atom(c, n, ca, CB_IDEAL["bond"], CB_IDEAL["angle"], CB_IDEAL["dihedral"])
+        new["CB"] = cb
     for i, name in enumerate(spec["atoms"]):
         chi = spec["chi1"] + (0.0 if i == 0 else spec["chi2_offset"])
-        built[name] = place_atom(n, ca, cb, spec["bond"], spec["angle"], chi)
+        new[name] = place_atom(n, ca, cb, spec["bond"], spec["angle"], chi)
+    elements = {"CB": "C", **spec["element"]}
 
+    # The new atoms go straight after the last atom kept from this residue, so
+    # the residue reads N, CA, C, O, CB, ... as PDB order expects.
+    last_kept = "CB" if "CB" in site else "O"
     out: list[Atom] = []
     for a in atoms:
         if a["resseq"] != resseq:
@@ -170,17 +188,9 @@ def mutate_residue(atoms: list[Atom], resseq: int, target: str) -> list[Atom]:
         if a["name"] not in KEEP:
             continue  # drop the old side chain beyond CB
         out.append({**a, "resname": target, "xyz": a["xyz"].copy()})
-        if a["name"] == "CB":
-            for name in spec["atoms"]:
-                out.append(
-                    {
-                        **a,
-                        "name": name,
-                        "resname": target,
-                        "xyz": built[name],
-                        "element": spec["element"][name],
-                    }
-                )
+        if a["name"] == last_kept:
+            for name, xyz in new.items():
+                out.append({**a, "name": name, "resname": target, "xyz": xyz, "element": elements[name]})
     return out
 
 
@@ -193,12 +203,13 @@ def build_morph_frames(wt: list[Atom], mut: list[Atom], resseq: int, n: int = 9)
     Every frame carries the mutant's atom set (so the trajectory has a constant
     atom count, which Mol* requires). Atoms shared with the wild type start at
     their wild-type position; atoms that exist only in the mutant start folded
-    onto CB and grow outward, which reads as the new side chain appearing.
+    onto CB (or CA, when the wild type is a glycine with no CB) and grow
+    outward, which reads as the new side chain appearing.
     """
     if n < 2:
         raise ValueError("a morph needs at least 2 frames")
     wt_site = {a["name"]: a["xyz"] for a in wt if a["resseq"] == resseq}
-    cb = wt_site["CB"]
+    root = wt_site.get("CB", wt_site["CA"])
 
     frames: list[list[Atom]] = []
     for i in range(n):
@@ -206,7 +217,7 @@ def build_morph_frames(wt: list[Atom], mut: list[Atom], resseq: int, n: int = 9)
         frame: list[Atom] = []
         for a in mut:
             if a["resseq"] == resseq:
-                start = wt_site.get(a["name"], cb)
+                start = wt_site.get(a["name"], root)
                 xyz = (1.0 - t) * start + t * a["xyz"]
             else:
                 xyz = a["xyz"]
@@ -215,26 +226,58 @@ def build_morph_frames(wt: list[Atom], mut: list[Atom], resseq: int, n: int = 9)
     return frames
 
 
-# --- hero asset build -------------------------------------------------------
+# --- gallery asset build ----------------------------------------------------
 
-HERO = {
-    "uniprot": "P68871",
-    "resseq": 7,  # UniProt numbering; displayed as the historical Glu6
-    "target": "VAL",
-    "frames": 9,
-}
+# One entry per gallery Morph entry or Story. `resseq` is UniProt numbering
+# (what the AlphaFold model uses); `label` is the change as the literature
+# writes it and names the files.
+ENTRIES: list[dict[str, Any]] = [
+    {
+        "id": "hbb-sickle",
+        "uniprot": "P68871",
+        "resseq": 7,  # displayed as the historical Glu6
+        "wt_res": "GLU",
+        "target": "VAL",
+        "label": "E6V",
+        "frames": 9,
+    },
+    {
+        "id": "kras-g12v",
+        "uniprot": "P01116",
+        "resseq": 12,  # same in UniProt and the literature
+        "wt_res": "GLY",
+        "target": "VAL",
+        "label": "G12V",
+        "frames": 9,
+    },
+]
+
+STRUCTURES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "app", "public", "structures")
+
+
+def entry_paths(entry: dict[str, Any]) -> dict[str, str]:
+    """Where an entry's AlphaFold wild type is read from and its outputs go."""
+    stem = os.path.join(STRUCTURES, f"AF-{entry['uniprot']}-F1")
+    return {
+        "wt": f"{stem}-wt.pdb",
+        "mutant": f"{stem}-{entry['label']}.pdb",
+        "morph": f"{stem}-{entry['label']}-morph.pdb",
+    }
+
+
+def build_entry(entry: dict[str, Any]) -> None:
+    p = entry_paths(entry)
+    wt = parse_pdb(p["wt"])
+    mut = mutate_residue(wt, entry["resseq"], entry["target"])
+    frames = build_morph_frames(wt, mut, entry["resseq"], n=entry["frames"])
+    write_pdb(mut, p["mutant"])
+    write_multimodel_pdb(frames, p["morph"])
+    print(f"{entry['id']}: mutant ({len(mut)} atoms) and {len(frames)}-frame morph")
 
 
 def main() -> None:
-    here = os.path.dirname(os.path.abspath(__file__))
-    out = os.path.join(here, "..", "..", "app", "public", "structures")
-    wt = parse_pdb("../../app/public/structures/AF-P68871-F1-wt.pdb")
-    mut = mutate_residue(wt, HERO["resseq"], HERO["target"])
-    frames = build_morph_frames(wt, mut, HERO["resseq"], n=HERO["frames"])
-
-    write_pdb(mut, os.path.join(out, "AF-P68871-F1-E6V.pdb"))
-    write_multimodel_pdb(frames, os.path.join(out, "AF-P68871-F1-E6V-morph.pdb"))
-    print(f"wrote mutant ({len(mut)} atoms) and {len(frames)}-frame morph to {os.path.normpath(out)}")
+    for entry in ENTRIES:
+        build_entry(entry)
 
 
 if __name__ == "__main__":

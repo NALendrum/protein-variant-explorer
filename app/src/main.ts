@@ -2,7 +2,8 @@ import 'molstar/lib/mol-plugin-ui/skin/light.scss';
 import './style.css';
 import { fetchAlphaFold, fetchFeatures, fetchVep } from './api';
 import { explain, placeOnProtein } from './explain';
-import { GALLERY, findGalleryEntry, numberingNote, type GalleryEntry } from './gallery';
+import { GALLERY, beatsFor, findGalleryEntry, morphOnlyNote, numberingNote, zoomsToCell, type GalleryEntry } from './gallery';
+import type { Beat } from './morph';
 import { beatAt } from './morph';
 import { stageAt, zoomProgress } from './zoom';
 import { parseVariant, AA_NAME } from './parse';
@@ -16,10 +17,14 @@ const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as 
  * where what you are looking at came from, so a prediction is never mistaken
  * for a measurement.
  */
+/** The loaded morph's captions, and whether it zooms past the molecule. */
+let morphBeats: Beat[] | undefined;
+let morphZooms = true;
+
 function renderCaption(t: number) {
-  const z = zoomProgress(t);
+  const z = morphZooms ? zoomProgress(t) : 0;
   if (z <= 0) {
-    beatEl.innerHTML = beatAt(t).caption;
+    beatEl.innerHTML = beatAt(t, morphBeats).caption;
     return;
   }
   const s = stageAt(z);
@@ -127,9 +132,11 @@ async function run(query: string) {
     const lowConfidence = af.globalPlddt < 70;
 
     const note = entry ? numberingNote(entry) : '';
+    const morphNote = entry ? morphOnlyNote(entry) : '';
     panel.innerHTML = `
       <h2>${heading}</h2>
       ${note ? `<p class="note">${note}</p>` : ''}
+      ${morphNote ? `<p class="note">${morphNote}</p>` : ''}
       ${sentences.map(s => `<p>${s}</p>`).join('')}
       ${lowConfidence ? '<p class="note">AlphaFold is only moderately confident about this protein\'s overall shape, so treat the 3D picture as a sketch.</p>' : ''}
       <dl class="facts">
@@ -145,10 +152,13 @@ async function run(query: string) {
     // everything else gets the static highlight.
     if (entry?.structures) {
       setLoading('Loading the morph…');
+      morphBeats = beatsFor(entry);
+      morphZooms = zoomsToCell(entry);
       const setProgress = await showMorph(viewerEl, {
         morphUrl: entry.structures.morph,
         frames: entry.structures.frames,
         pos: v.pos,
+        zoom: morphZooms,
       });
       wireScrubber(setProgress);
     } else {

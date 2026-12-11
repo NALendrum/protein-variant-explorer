@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { GALLERY, findGalleryEntry, heroEntry, numberingNote } from './gallery';
+import { GALLERY, beatsFor, findGalleryEntry, heroEntry, morphOnlyNote, numberingNote, zoomsToCell } from './gallery';
 import { parseVariant } from './parse';
 
 describe('gallery', () => {
@@ -57,5 +57,71 @@ describe('findGalleryEntry', () => {
 
   it('returns undefined for a variant it does not curate', () => {
     expect(findGalleryEntry('BRCA1 C61G')).toBeUndefined();
+  });
+});
+
+describe('Story vs Morph entries (#22)', () => {
+  const kras = () => GALLERY.find(e => e.id === 'kras-g12v')!;
+
+  it('only sickle cell is the Story', () => {
+    expect(GALLERY.filter(e => e.kind === 'story').map(e => e.id)).toEqual(['hbb-sickle']);
+  });
+
+  it('only a Story zooms past the molecule', () => {
+    expect(zoomsToCell(heroEntry())).toBe(true);
+    expect(zoomsToCell(kras())).toBe(false);
+  });
+
+  it('every entry with structures is a Story or a Morph entry', () => {
+    for (const e of GALLERY.filter(e => e.structures)) expect(['story', 'morph']).toContain(e.kind);
+  });
+
+  it('a Morph entry says on screen that the zoom is sickle-cell only', () => {
+    expect(morphOnlyNote(kras())).toMatch(/sickle cell/i);
+    expect(morphOnlyNote(kras())).toMatch(/no cell/i);
+    expect(morphOnlyNote(heroEntry())).toBe('');
+  });
+
+  it('every entry with a morph has its own beat captions', () => {
+    for (const e of GALLERY.filter(e => e.structures)) expect(beatsFor(e).length).toBeGreaterThan(0);
+  });
+
+  it("a Morph entry's captions never borrow the sickle cell story", () => {
+    const text = beatsFor(kras()).map(b => b.caption).join(' ');
+    expect(text).not.toMatch(/haemoglobin|fibre|red blood cell|glutamate/i);
+    expect(text).toMatch(/glycine/i);
+    expect(text).toMatch(/valine/i);
+  });
+});
+
+describe('KRAS G12V, the first Morph entry', () => {
+  const kras = () => GALLERY.find(e => e.id === 'kras-g12v');
+
+  it('is in the gallery, right after the hero', () => {
+    expect(GALLERY[1].id).toBe('kras-g12v');
+  });
+
+  it('queries Ensembl as KRAS:p.Gly12Val (no off-by-one for KRAS)', () => {
+    expect(parseVariant(kras()!.query).hgvs).toBe('KRAS:p.Gly12Val');
+    expect(kras()!.historicalPos).toBeUndefined();
+  });
+
+  it('shows the literature label and carries its dbSNP id', () => {
+    expect(kras()!.displayLabel).toBe('KRAS p.Gly12Val');
+    expect(kras()!.rsid).toBe('rs121913529');
+  });
+
+  it('points at the pre-computed G12V morph', () => {
+    expect(kras()!.structures).toEqual({
+      wt: '../structures/AF-P01116-F1-wt.pdb',
+      mutant: '../structures/AF-P01116-F1-G12V.pdb',
+      morph: '../structures/AF-P01116-F1-G12V-morph.pdb',
+      frames: 9,
+    });
+  });
+
+  it('is found by the spellings a learner types', () => {
+    expect(findGalleryEntry('KRAS G12V')?.id).toBe('kras-g12v');
+    expect(findGalleryEntry('kras p.gly12val')?.id).toBe('kras-g12v');
   });
 });
