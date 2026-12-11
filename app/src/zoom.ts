@@ -21,6 +21,7 @@ export function cameraRadius(progress: number): number {
 
 export interface ZoomStage {
   id: 'residue' | 'molecule' | 'fibre' | 'cell';
+  /** Threshold in ZOOM progress (the output of `zoomProgress`), not raw slider progress. */
   from: number;
   scaleLabel: string;
   caption: string;
@@ -38,31 +39,36 @@ export const ZOOM_STAGES: ZoomStage[] = [
   },
   {
     id: 'molecule',
-    from: 0.25,
+    from: 0.12,
     scaleLabel: '5 nm',
     caption: 'Pulling back to the whole haemoglobin molecule. The new oily patch sits on its surface.',
     source: 'AlphaFold prediction of the haemoglobin beta chain.',
   },
   {
     id: 'fibre',
-    from: 0.5,
-    scaleLabel: '100 nm',
+    from: 0.32,
+    scaleLabel: '55 nm',
+    // Careful wording: 2HBS is a crystal, and it contains the contacts the
+    // fibre is built from, but it is not the 14-strand fibre itself. Saying
+    // "they stack into fibres" over a crystal lattice would overstate the
+    // measurement, so we describe exactly what is on screen.
     caption:
-      'The sticky patch lets molecules lock onto each other. They stack into long, stiff fibres.',
-    source: 'Measured crystal structure 2HBS, deoxyhaemoglobin S — not a prediction.',
+      'The sticky patch lets molecules lock onto each other. Here are those contacts as they were actually measured, repeated through the crystal.',
+    source: 'Crystal packing in the measured structure 2HBS, deoxyhaemoglobin S — not a prediction.',
   },
   {
     id: 'cell',
-    from: 0.78,
+    from: 0.72,
     scaleLabel: '8 µm',
     caption:
-      'Enough fibres and the cell itself is pushed out of shape: the round disc is dragged into a sickle.',
+      'Enough of those fibres and the cell itself is pushed out of shape: the round disc is dragged into a sickle.',
     source: 'Cell shape generated from the published biconcave-disc geometry.',
   },
 ];
 
-export function stageAt(progress: number): ZoomStage {
-  const t = clamp01(progress);
+/** Takes ZOOM progress (`zoomProgress` output), not raw slider progress. */
+export function stageAt(zoom: number): ZoomStage {
+  const t = clamp01(zoom);
   let current = ZOOM_STAGES[0];
   for (const s of ZOOM_STAGES) if (t >= s.from) current = s;
   return current;

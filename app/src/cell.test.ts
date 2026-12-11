@@ -97,6 +97,25 @@ describe('toPly', () => {
     expect(ply).toContain('end_header');
   });
 
+  it('declares vertex colours, the only way to colour a PLY shape in Mol*', () => {
+    // ShapeRepresentation3D takes no params, so colour cannot be set on the
+    // representation; it has to be baked into the geometry.
+    for (const c of ['red', 'green', 'blue']) expect(ply).toContain(`property uchar ${c}`);
+  });
+
+  it('colours the cell red, as a red blood cell should be', () => {
+    const first = ply.split('end_header\n')[1].split('\n')[0].split(' ');
+    expect(first).toHaveLength(6);
+    const [r, g, b] = first.slice(3).map(Number);
+    expect(r).toBeGreaterThan(g);
+    expect(r).toBeGreaterThan(b);
+    for (const v of [r, g, b]) {
+      expect(Number.isInteger(v)).toBe(true);
+      expect(v).toBeGreaterThanOrEqual(0);
+      expect(v).toBeLessThanOrEqual(255);
+    }
+  });
+
   it('declares the counts it actually writes', () => {
     expect(ply).toContain(`element vertex ${mesh.positions.length / 3}`);
     expect(ply).toContain(`element face ${mesh.indices.length / 3}`);
@@ -104,6 +123,7 @@ describe('toPly', () => {
 
   it('writes every face as a triangle', () => {
     const faces = ply.split('end_header\n')[1].trim().split('\n').slice(mesh.positions.length / 3);
+    expect(faces.length).toBeGreaterThan(0);
     expect(faces).toHaveLength(mesh.indices.length / 3);
     for (const f of faces) expect(f.split(' ')[0]).toBe('3');
   });

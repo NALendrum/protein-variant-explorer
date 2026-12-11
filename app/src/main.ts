@@ -4,10 +4,28 @@ import { fetchAlphaFold, fetchFeatures, fetchVep } from './api';
 import { explain, placeOnProtein } from './explain';
 import { GALLERY, findGalleryEntry, numberingNote, type GalleryEntry } from './gallery';
 import { beatAt } from './morph';
+import { stageAt, zoomProgress } from './zoom';
 import { parseVariant, AA_NAME } from './parse';
 import { showMorph, showVariant } from './viewer';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+
+/**
+ * Once the pull-back starts, the caption switches to the zoom stage and names
+ * where what you are looking at came from, so a prediction is never mistaken
+ * for a measurement.
+ */
+function renderCaption(t: number) {
+  const z = zoomProgress(t);
+  if (z <= 0) {
+    beatEl.innerHTML = beatAt(t).caption;
+    return;
+  }
+  const s = stageAt(z);
+  beatEl.innerHTML =
+    `<span class="scale">${s.scaleLabel}</span> ${s.caption} <span class="source">${s.source}</span>`;
+}
+
 const form = $<HTMLFormElement>('search');
 const input = $<HTMLInputElement>('variant');
 const status = $('status');
@@ -22,26 +40,38 @@ const beatEl = $('beat');
  * viewer can commit, so updates are coalesced onto animation frames and the
  * newest value always wins.
  */
+let detachScrubber: (() => void) | undefined;
+
 function wireScrubber(setProgress: (t: number) => Promise<void>) {
+  // Every run builds a new scene, so the previous run's listener must go:
+  // otherwise its closure keeps firing against refs that plugin.clear()
+  // has already destroyed.
+  detachScrubber?.();
+
   let queued = false;
   let busy = false;
+  let live = true;
 
   const render = async () => {
     queued = false;
+    if (!live) return;
     const t = morphInput.valueAsNumber;
-    beatEl.textContent = beatAt(t).caption;
+    renderCaption(t);
     if (busy) { schedule(); return; }
     busy = true;
-    try { await setProgress(t); } finally { busy = false; }
+    try { await setProgress(t); } catch { /* a dropped frame must not break the drag */ }
+    finally { busy = false; }
   };
-  const schedule = () => { if (!queued) { queued = true; requestAnimationFrame(render); } };
+  const schedule = () => { if (!queued && live) { queued = true; requestAnimationFrame(render); } };
 
   morphInput.addEventListener('input', schedule);
+  detachScrubber = () => { live = false; morphInput.removeEventListener('input', schedule); };
+  renderCaption(morphInput.valueAsNumber);
   // A `t` in the link reopens the morph where it was left: the same variant can
   // be shared mid-swap, not just at the start.
   const shared = Number(new URLSearchParams(location.search).get('t'));
   morphInput.valueAsNumber = Number.isFinite(shared) ? Math.min(1, Math.max(0, shared)) : 0;
-  beatEl.textContent = beatAt(morphInput.valueAsNumber).caption;
+  renderCaption(morphInput.valueAsNumber);
   scrubberEl.hidden = false;
   void render();
 }
@@ -116,6 +146,7 @@ async function run(query: string) {
       });
       wireScrubber(setProgress);
     } else {
+      detachScrubber?.();
       scrubberEl.hidden = true;
       setStatus('Drawing the structure…');
       await showVariant(viewerEl, { cifUrl: af.cifUrl, pos: v.pos, label: v.label, region: place.region });
@@ -140,3 +171,4 @@ galleryEl.querySelectorAll<HTMLButtonElement>('[data-variant]').forEach(btn =>
 
 const fromUrl = new URLSearchParams(location.search).get('v');
 if (fromUrl) { input.value = fromUrl; run(fromUrl); }
+

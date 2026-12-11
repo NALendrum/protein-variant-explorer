@@ -124,8 +124,16 @@ export function buildRbcMesh(opts: RbcOptions = {}): Mesh {
   return { positions: new Float32Array(positions), indices: new Uint32Array(indices) };
 }
 
-/** Serialises a mesh as ASCII PLY, which Mol* loads via `parse().shape()`. */
-export function toPly(mesh: Mesh): string {
+/** The colour of the cell, baked per vertex (see `toPly`). */
+export const CELL_COLOUR: readonly [number, number, number] = [192, 49, 75];
+
+/**
+ * Serialises a mesh as ASCII PLY, which Mol* loads via `ShapeFromPly`.
+ *
+ * Colour is written per vertex because `ShapeRepresentation3D` accepts no
+ * parameters at all in molstar 5.13 -- there is nowhere else to put it.
+ */
+export function toPly(mesh: Mesh, colour: readonly [number, number, number] = CELL_COLOUR): string {
   const nv = mesh.positions.length / 3;
   const nf = mesh.indices.length / 3;
   const out: string[] = [
@@ -135,13 +143,18 @@ export function toPly(mesh: Mesh): string {
     'property float x',
     'property float y',
     'property float z',
+    'property uchar red',
+    'property uchar green',
+    'property uchar blue',
     `element face ${nf}`,
     'property list uchar uint vertex_index',
     'end_header',
   ];
+  const [r, g, b] = colour;
   for (let i = 0; i < nv; i++) {
     out.push(
-      `${mesh.positions[i * 3].toFixed(2)} ${mesh.positions[i * 3 + 1].toFixed(2)} ${mesh.positions[i * 3 + 2].toFixed(2)}`,
+      `${mesh.positions[i * 3].toFixed(2)} ${mesh.positions[i * 3 + 1].toFixed(2)} ` +
+        `${mesh.positions[i * 3 + 2].toFixed(2)} ${r} ${g} ${b}`,
     );
   }
   for (let i = 0; i < nf; i++) {

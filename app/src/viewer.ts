@@ -5,10 +5,25 @@ import { createMVSBuilder } from 'molstar/lib/extensions/mvs/tree/mvs/mvs-builde
 import { MVSData } from 'molstar/lib/extensions/mvs/mvs-data';
 import { StateTransforms } from 'molstar/lib/mol-plugin-state/transforms';
 import { MolScriptBuilder as MS } from 'molstar/lib/mol-script/language/builder';
+import { setSubtreeVisibility } from 'molstar/lib/mol-plugin/behavior/static/state';
+import { Vec3 } from 'molstar/lib/mol-math/linear-algebra';
 import type { Feature } from './api';
 import { buildRbcMesh, toPly } from './cell';
+import { type LayerId, layerOpacity } from './layers';
 import { morphState } from './morph';
 import { cameraRadius, zoomProgress } from './zoom';
+
+/** The measured sickle-haemoglobin crystal; see CONTEXT decision 26. */
+const FIBRE_URL = 'https://models.rcsb.org/2hbs.bcif';
+
+/** Resources belonging to the current scene, released before the next one. */
+let sceneCleanup: Array<() => void> = [];
+
+function releaseScene() {
+  for (const fn of sceneCleanup.splice(0)) {
+    try { fn(); } catch { /* a failed release must not block the next scene */ }
+  }
+}
 
 let viewerPromise: Promise<Viewer> | undefined;
 
@@ -69,6 +84,7 @@ export async function showMorph(el: HTMLElement, opts: {
 }): Promise<(progress: number) => Promise<void>> {
   const viewer = await getViewer(el);
   const plugin = viewer.plugin;
+  releaseScene();
   await plugin.clear();
 
   const data = await plugin.builders.data.download({ url: opts.morphUrl }, { state: { isGhost: true } });
@@ -100,20 +116,94 @@ export async function showMorph(el: HTMLElement, opts: {
   const cellUrl = URL.createObjectURL(
     new Blob([toPly(buildRbcMesh({ sickle: 1 }))], { type: 'text/plain' }),
   );
+  sceneCleanup.push(() => URL.revokeObjectURL(cellUrl));
+
   const cell = await plugin.build()
     .toRoot()
     .apply(StateTransforms.Data.Download, { url: cellUrl, isBinary: false }, { state: { isGhost: true } })
     .apply(StateTransforms.Data.ParsePly)
     .apply(StateTransforms.Shape.ShapeFromPly)
+    // No params: ShapeRepresentation3D accepts none in molstar 5.13, so the
+    // cell's red is baked into the PLY as vertex colours instead.
     .apply(StateTransforms.Representation.ShapeRepresentation3D)
     .commit();
+  // NB: the third argument is `isHidden`, not `isVisible`.
+  if (cell) setSubtreeVisibility(plugin.state.data, cell.ref, true);
 
-  // The camera starts focused on the swapped residue; everything zooms out from there.
-  const target = plugin.canvas3d?.camera.state.target;
+  // Clone: `camera.state.target` is the camera's own vector, and anything that
+  // moves the camera later (a pan, a new representation's auto-reset) would
+  // otherwise silently rewrite the anchor we zoom out from.
+  const target = Vec3.clone(plugin.canvas3d!.camera.state.target);
+
+  // The direction we start looking from, and the one we end on. The cell is a
+  // flat disc in the xy-plane: approach it from anywhere near that plane and
+  // it is edge-on, i.e. invisible. So the camera swings onto the disc's axis
+  // as it pulls back, and the cell is met face-on.
+  const startDir = Vec3.normalize(
+    Vec3(),
+    Vec3.sub(Vec3(), plugin.canvas3d!.camera.state.position, target),
+  );
+  const endDir = Vec3.create(0, 0, 1);
+
+  // The fibre is fetched in the background: it must never delay or break the
+  // morph, which is why it is not awaited here and carries its own catch.
+  let fibreRef: string | undefined;
+  const fibreReady = (async () => {
+    const data = await plugin.builders.data.download(
+      { url: FIBRE_URL, isBinary: true }, { state: { isGhost: true } },
+    );
+    const traj = await plugin.builders.structure.parseTrajectory(data, 'mmcif');
+    const m = await plugin.builders.structure.createModel(traj);
+    // 27 unit cells of real crystal packing (~550 A). The `symmetry-mates`
+    // option is capped at a 50 A radius, far too small for this scale.
+    const s = await plugin.builders.structure.createStructure(m, {
+      name: 'symmetry',
+      params: { ijkMin: Vec3.create(-1, -1, -1), ijkMax: Vec3.create(1, 1, 1) },
+    });
+    const repr = await plugin.builders.structure.representation.addRepresentation(s, {
+      // Cheap enough for an integrated GPU: 27 copies of 8,760 atoms.
+      type: 'gaussian-surface',
+      typeParams: { alpha: 1, quality: 'lowest', ignoreHydrogens: true },
+      color: 'uniform',
+      colorParams: { value: 0x3f8f7a },
+    });
+    fibreRef = repr.ref;
+    setSubtreeVisibility(plugin.state.data, repr.ref, true); // start hidden
+  })().catch(() => {
+    // Offline, blocked, or RCSB down: the other two layers still tell the story.
+    console.warn('Crystal structure unavailable; the fibre stage will be skipped.');
+  });
 
   const modelRef = model.ref;
   let shownFrame = -1;
-  let shownStage = '';
+  const shownAlpha: Partial<Record<LayerId, number>> = {};
+  const shownVisible: Partial<Record<LayerId, boolean>> = {};
+
+  /**
+   * Visibility is cell state, never a transformer param. Note that
+   * `setSubtreeVisibility`'s third argument is `isHidden`, so it takes the
+   * opposite of what we mean here.
+   */
+  function setVisible(id: LayerId, ref: string, visible: boolean) {
+    if (shownVisible[id] === visible) return;
+    shownVisible[id] = visible;
+    setSubtreeVisibility(plugin.state.data, ref, !visible);
+  }
+
+  /**
+   * A structure representation really does take `alpha`, so the fibre can
+   * genuinely crossfade. (The cell cannot: see the PLY note above. It is shown
+   * and hidden instead, while the fibre fades across the same stretch, which
+   * is what keeps the handover from reading as a pop.)
+   */
+  async function setFibreAlpha(ref: string, alpha: number) {
+    if (Math.abs((shownAlpha.fibre ?? -1) - alpha) < 0.05) return; // skip imperceptible steps
+    shownAlpha.fibre = alpha;
+    await plugin.build().to(ref).update(
+      StateTransforms.Representation.StructureRepresentation3D,
+      (old: any) => ({ ...old, type: { ...old.type, params: { ...old.type.params, alpha } } }),
+    ).commit();
+  }
 
   return async function setProgress(progress: number) {
     const { modelIndex } = morphState(progress, opts.frames);
@@ -128,15 +218,28 @@ export async function showMorph(el: HTMLElement, opts: {
     // Beat 3: pull back across four orders of magnitude.
     const z = zoomProgress(progress);
     const camera = plugin.canvas3d?.camera;
-    if (camera && target) {
+    if (camera) {
       const radius = cameraRadius(z);
-      camera.setState({ ...camera.getFocus(target, radius) }, 0);
+      // Smoothstep the swing so it reads as one continuous move, not a cut.
+      const s = z <= 0.25 ? 0 : z >= 0.85 ? 1 : (() => { const x = (z - 0.25) / 0.6; return x * x * (3 - 2 * x); })();
+      const dir = Vec3.normalize(Vec3(), Vec3.lerp(Vec3(), startDir, endDir, s));
+      const focus = camera.getFocus(target, radius);
+      // Keep Mol*'s own camera distance (it sets the near/far planes from it)
+      // and only rotate where we view from.
+      const dist = Vec3.distance(focus.position as Vec3, focus.target as Vec3);
+      camera.setState({
+        ...focus,
+        position: Vec3.scaleAndAdd(Vec3(), target, dir, dist),
+      }, 0);
     }
-    // The cell is only worth drawing once we are far enough out to see it.
-    const stage = z > 0.5 ? 'cell' : 'molecule';
-    if (stage !== shownStage && cell) {
-      shownStage = stage;
-      await plugin.build().to(cell.ref).update(old => ({ ...old, isHidden: stage !== 'cell' })).commit();
+
+    const o = layerOpacity(z);
+    if (cell) setVisible('cell', cell.ref, o.cell > 0.02);
+    if (fibreRef) {
+      setVisible('fibre', fibreRef, o.fibre > 0.02);
+      if (o.fibre > 0.02) await setFibreAlpha(fibreRef, o.fibre);
     }
   };
 }
+
+export { releaseScene };
