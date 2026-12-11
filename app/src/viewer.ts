@@ -6,12 +6,12 @@ import { MVSData } from 'molstar/lib/extensions/mvs/mvs-data';
 import { StateTransforms } from 'molstar/lib/mol-plugin-state/transforms';
 import { MolScriptBuilder as MS } from 'molstar/lib/mol-script/language/builder';
 import { setSubtreeVisibility } from 'molstar/lib/mol-plugin/behavior/static/state';
-import { Vec3 } from 'molstar/lib/mol-math/linear-algebra';
+import { Mat4, Vec3 } from 'molstar/lib/mol-math/linear-algebra';
 import type { Feature } from './api';
 import { buildRbcMesh, toPly } from './cell';
 import { type LayerId, layerOpacity } from './layers';
 import { morphState } from './morph';
-import { cameraRadius, zoomProgress } from './zoom';
+import { END_RADIUS_A, cameraRadius, zoomProgress } from './zoom';
 
 /** The measured sickle-haemoglobin crystal; see CONTEXT decision 26. */
 const FIBRE_URL = 'https://models.rcsb.org/2hbs.bcif';
@@ -87,6 +87,19 @@ export async function showMorph(el: HTMLElement, opts: {
   releaseScene();
   await plugin.clear();
 
+  // Own the camera. Mol* otherwise rewrites `radiusMax` to the scene's
+  // bounding sphere on every commit and auto-resets the camera when a
+  // structure loads late (the 2HBS fetch) — and `setState` silently clamps
+  // any requested radius to `radiusMax`, which is what froze the zoom's wide
+  // end. One scene with this flag beats a scene per scale: no second WebGL
+  // context, no crossfade seam in the one continuous motion.
+  // See docs/research/2026-12-11-multiscale-camera-in-molstar.md.
+  plugin.canvas3d?.setProps({
+    camera: { manualReset: true },
+    cameraClipping: { far: true, minNear: 1 },
+    sceneRadiusFactor: 2,
+  });
+
   const data = await plugin.builders.data.download({ url: opts.morphUrl }, { state: { isGhost: true } });
   const trajectory = await plugin.builders.structure.parseTrajectory(data, 'pdb');
   const model = await plugin.builders.structure.createModel(trajectory, { modelIndex: 0 });
@@ -145,6 +158,14 @@ export async function showMorph(el: HTMLElement, opts: {
   );
   const endDir = Vec3.create(0, 0, 1);
 
+  // With manualReset on, nothing else will set the ceiling: do it ourselves,
+  // or setState clamps the wide end of the ramp back down.
+  const END_HEADROOM = 1.05;
+  plugin.canvas3d!.camera.setState(
+    { radiusMax: Math.max(plugin.canvas3d!.boundingSphere.radius, END_RADIUS_A) * END_HEADROOM },
+    0,
+  );
+
   // The fibre is fetched in the background: it must never delay or break the
   // morph, which is why it is not awaited here and carries its own catch.
   let fibreRef: string | undefined;
@@ -160,7 +181,23 @@ export async function showMorph(el: HTMLElement, opts: {
       name: 'symmetry',
       params: { ijkMin: Vec3.create(-1, -1, -1), ijkMax: Vec3.create(1, 1, 1) },
     });
-    const repr = await plugin.builders.structure.representation.addRepresentation(s, {
+    // The crystal lives in its own coordinate frame, nowhere near the
+    // AlphaFold model: translate its centre onto the zoom target so the
+    // pull-back passes through it instead of missing it off-screen.
+    const centre = s.data?.boundary.sphere.center ?? Vec3();
+    const shifted = await plugin.build().to(s.ref).apply(
+      StateTransforms.Model.TransformStructureConformation,
+      {
+        transform: {
+          name: 'matrix' as const,
+          params: {
+            data: Mat4.fromTranslation(Mat4(), Vec3.sub(Vec3(), target, centre)),
+            transpose: false,
+          },
+        },
+      },
+    ).commit();
+    const repr = await plugin.builders.structure.representation.addRepresentation(shifted, {
       // Cheap enough for an integrated GPU: 27 copies of 8,760 atoms.
       type: 'gaussian-surface',
       typeParams: { alpha: 1, quality: 'lowest', ignoreHydrogens: true },
@@ -176,8 +213,14 @@ export async function showMorph(el: HTMLElement, opts: {
 
   const modelRef = model.ref;
   let shownFrame = -1;
+  let lastProgress = 0;
   const shownAlpha: Partial<Record<LayerId, number>> = {};
   const shownVisible: Partial<Record<LayerId, boolean>> = {};
+
+  // The fibre arrives whenever the network delivers it; if the scrubber is
+  // already inside its window by then, show it now rather than on the next
+  // slider twitch.
+  void fibreReady.then(() => { if (fibreRef) void setProgress(lastProgress); });
 
   /**
    * Visibility is cell state, never a transformer param. Note that
@@ -205,7 +248,8 @@ export async function showMorph(el: HTMLElement, opts: {
     ).commit();
   }
 
-  return async function setProgress(progress: number) {
+  async function setProgress(progress: number) {
+    lastProgress = progress;
     const { modelIndex } = morphState(progress, opts.frames);
     if (modelIndex !== shownFrame) {
       // The slider moves far more often than the frame changes.
@@ -239,7 +283,9 @@ export async function showMorph(el: HTMLElement, opts: {
       setVisible('fibre', fibreRef, o.fibre > 0.02);
       if (o.fibre > 0.02) await setFibreAlpha(fibreRef, o.fibre);
     }
-  };
+  }
+
+  return setProgress;
 }
 
 export { releaseScene };
