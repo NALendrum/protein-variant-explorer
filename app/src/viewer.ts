@@ -19,6 +19,12 @@ const FIBRE_URL = 'https://models.rcsb.org/2hbs.bcif';
 /** Resources belonging to the current scene, released before the next one. */
 let sceneCleanup: Array<() => void> = [];
 
+/** Called when the 2HBS fetch fails and the fibre stage will be skipped. */
+let fibreSkippedHandler: (() => void) | undefined;
+export function onFibreSkipped(fn: () => void) {
+  fibreSkippedHandler = fn;
+}
+
 function releaseScene() {
   for (const fn of sceneCleanup.splice(0)) {
     try { fn(); } catch { /* a failed release must not block the next scene */ }
@@ -207,8 +213,9 @@ export async function showMorph(el: HTMLElement, opts: {
     fibreRef = repr.ref;
     setSubtreeVisibility(plugin.state.data, repr.ref, true); // start hidden
   })().catch(() => {
-    // Offline, blocked, or RCSB down: the other two layers still tell the story.
-    console.warn('Crystal structure unavailable; the fibre stage will be skipped.');
+    // Offline, blocked, or RCSB down: the other two layers still tell the
+    // story, and the skip is surfaced to the user, not just the console.
+    fibreSkippedHandler?.();
   });
 
   const modelRef = model.ref;

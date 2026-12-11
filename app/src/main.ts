@@ -6,7 +6,8 @@ import { GALLERY, findGalleryEntry, numberingNote, type GalleryEntry } from './g
 import { beatAt } from './morph';
 import { stageAt, zoomProgress } from './zoom';
 import { parseVariant, AA_NAME } from './parse';
-import { showMorph, showVariant } from './viewer';
+import { emptyStateHtml, friendlyError, loadingHtml } from './states';
+import { onFibreSkipped, showMorph, showVariant } from './viewer';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -81,6 +82,11 @@ function setStatus(msg: string, isError = false) {
   status.className = isError ? 'status error' : 'status';
 }
 
+function setLoading(step: string) {
+  status.className = 'status';
+  status.innerHTML = loadingHtml(step);
+}
+
 async function run(query: string) {
   panel.innerHTML = '';
   try {
@@ -89,7 +95,7 @@ async function run(query: string) {
     const entry: GalleryEntry | undefined = findGalleryEntry(query);
     const v = parseVariant(entry ? entry.query : query);
     const heading = entry ? `${entry.title} — ${entry.displayLabel}` : `${v.gene} ${v.label}`;
-    setStatus(`Asking Ensembl about ${v.gene} ${v.label}…`);
+    setLoading(`Asking Ensembl about ${v.gene} ${v.label}…`);
     const vep = await fetchVep(v).catch((e: Error) => {
       if (/does not match input sequence/.test(e.message)) {
         throw new Error(`Position ${v.pos} in ${v.gene}'s main protein isn't ${AA_NAME[v.ref]}. Check the numbering: some older ` +
@@ -107,7 +113,7 @@ async function run(query: string) {
       return;
     }
 
-    setStatus('Fetching the 3D shape from AlphaFold and known important regions from UniProt…');
+    setLoading('Fetching the 3D shape from AlphaFold and known important regions from UniProt…');
     const [af, uni] = await Promise.all([fetchAlphaFold(vep.uniprot), fetchFeatures(vep.uniprot)]);
 
     const seqRes = af.sequence[v.pos - af.sequenceStart];
@@ -138,7 +144,7 @@ async function run(query: string) {
     // A curated entry with pre-computed frames gets the scrubbable morph;
     // everything else gets the static highlight.
     if (entry?.structures) {
-      setStatus('Loading the morph…');
+      setLoading('Loading the morph…');
       const setProgress = await showMorph(viewerEl, {
         morphUrl: entry.structures.morph,
         frames: entry.structures.frames,
@@ -148,12 +154,14 @@ async function run(query: string) {
     } else {
       detachScrubber?.();
       scrubberEl.hidden = true;
-      setStatus('Drawing the structure…');
+      setLoading('Drawing the structure…');
       await showVariant(viewerEl, { cifUrl: af.cifUrl, pos: v.pos, label: v.label, region: place.region });
     }
     setStatus('');
   } catch (e) {
-    setStatus((e as Error).message, true);
+    const fe = friendlyError(e as Error);
+    status.className = 'status error';
+    status.innerHTML = `<b>${fe.title}.</b> ${fe.hint}`;
   }
 }
 
@@ -169,6 +177,18 @@ form.addEventListener('submit', ev => { ev.preventDefault(); run(input.value); }
 galleryEl.querySelectorAll<HTMLButtonElement>('[data-variant]').forEach(btn =>
   btn.addEventListener('click', () => { input.value = btn.dataset.variant!; run(btn.dataset.variant!); }));
 
+// A skipped fibre stage is visible, not a silent console line
+// (CONSTRAINTS.md: no silent degradation).
+onFibreSkipped(() => {
+  if (!scrubberEl.hidden) {
+    beatEl.insertAdjacentHTML(
+      'beforebegin',
+      '<p class="skip-note">The crystal-structure stage couldn’t be fetched, so the zoom will skip from the molecule to the cell.</p>',
+    );
+  }
+});
+
 const fromUrl = new URLSearchParams(location.search).get('v');
 if (fromUrl) { input.value = fromUrl; run(fromUrl); }
+else panel.innerHTML = emptyStateHtml();
 
