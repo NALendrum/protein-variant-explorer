@@ -3,8 +3,9 @@ import './style.css';
 import { fetchAlphaFold, fetchFeatures, fetchVep } from './api';
 import { explain, placeOnProtein } from './explain';
 import { GALLERY, findGalleryEntry, numberingNote, type GalleryEntry } from './gallery';
+import { beatAt } from './morph';
 import { parseVariant, AA_NAME } from './parse';
-import { showVariant } from './viewer';
+import { showMorph, showVariant } from './viewer';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const form = $<HTMLFormElement>('search');
@@ -12,6 +13,38 @@ const input = $<HTMLInputElement>('variant');
 const status = $('status');
 const panel = $('panel');
 const viewerEl = $('viewer');
+const scrubberEl = $('scrubber');
+const morphInput = $<HTMLInputElement>('morph');
+const beatEl = $('beat');
+
+/**
+ * Wires the slider to the loaded morph. The slider fires far faster than the
+ * viewer can commit, so updates are coalesced onto animation frames and the
+ * newest value always wins.
+ */
+function wireScrubber(setProgress: (t: number) => Promise<void>) {
+  let queued = false;
+  let busy = false;
+
+  const render = async () => {
+    queued = false;
+    const t = morphInput.valueAsNumber;
+    beatEl.textContent = beatAt(t).caption;
+    if (busy) { schedule(); return; }
+    busy = true;
+    try { await setProgress(t); } finally { busy = false; }
+  };
+  const schedule = () => { if (!queued) { queued = true; requestAnimationFrame(render); } };
+
+  morphInput.addEventListener('input', schedule);
+  // A `t` in the link reopens the morph where it was left: the same variant can
+  // be shared mid-swap, not just at the start.
+  const shared = Number(new URLSearchParams(location.search).get('t'));
+  morphInput.valueAsNumber = Number.isFinite(shared) ? Math.min(1, Math.max(0, shared)) : 0;
+  beatEl.textContent = beatAt(morphInput.valueAsNumber).caption;
+  scrubberEl.hidden = false;
+  void render();
+}
 
 function setStatus(msg: string, isError = false) {
   status.textContent = msg;
@@ -54,7 +87,7 @@ async function run(query: string) {
     }
 
     const place = placeOnProtein(v.pos, uni.features);
-    const sentences = explain(v, af.description, vep, place);
+    const sentences = explain(v, af.description, vep, place, entry?.historicalPos ?? v.pos);
     const lowConfidence = af.globalPlddt < 70;
 
     const note = entry ? numberingNote(entry) : '';
@@ -72,8 +105,21 @@ async function run(query: string) {
       </dl>
       <p class="disclaimer">For learning only. This is not medical advice and can't tell you about your own health.</p>`;
 
-    setStatus('Drawing the structure…');
-    await showVariant(viewerEl, { cifUrl: af.cifUrl, pos: v.pos, label: v.label, region: place.region });
+    // A curated entry with pre-computed frames gets the scrubbable morph;
+    // everything else gets the static highlight.
+    if (entry?.structures) {
+      setStatus('Loading the morph…');
+      const setProgress = await showMorph(viewerEl, {
+        morphUrl: entry.structures.morph,
+        frames: entry.structures.frames,
+        pos: v.pos,
+      });
+      wireScrubber(setProgress);
+    } else {
+      scrubberEl.hidden = true;
+      setStatus('Drawing the structure…');
+      await showVariant(viewerEl, { cifUrl: af.cifUrl, pos: v.pos, label: v.label, region: place.region });
+    }
     setStatus('');
   } catch (e) {
     setStatus((e as Error).message, true);

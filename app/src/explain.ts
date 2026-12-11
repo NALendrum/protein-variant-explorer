@@ -47,10 +47,17 @@ const CLINVAR_PLAIN: Record<string, string> = {
   benign: 'harmless', protective: 'protective (it can shield against a disease)', conflicting_interpretations_of_pathogenicity: 'disputed between labs',
 };
 
-export function explain(v: ProteinChange, proteinName: string, vep: VepResult, place: Placement): string[] {
+export function explain(
+  v: ProteinChange,
+  proteinName: string,
+  vep: VepResult,
+  place: Placement,
+  /** Position to show a reader, when the literature counts differently (e.g. sickle cell). */
+  displayPos: number = v.pos,
+): string[] {
   const out: string[] = [];
   out.push(
-    `${v.gene} carries the instructions for <b>${proteinName}</b>. In this change, building block number ${v.pos}, ` +
+    `${v.gene} carries the instructions for <b>${proteinName}</b>. In this change, building block number ${displayPos}, ` +
     `${AA_NAME[v.ref]} (${CHARACTER[v.ref] ?? 'unusual'}), is swapped for ${AA_NAME[v.alt]} (${CHARACTER[v.alt] ?? 'unusual'}).`,
   );
 
