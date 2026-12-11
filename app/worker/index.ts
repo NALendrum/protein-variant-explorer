@@ -9,10 +9,26 @@
 // (ADR 0003), and an open wildcard would let any site on the internet spend
 // it for us.
 
+import { fetchAlphaFold, fetchFeatures, fetchVep } from '../src/api';
+import { placeOnProtein } from '../src/explain';
+import { narrationFacts } from '../src/facts';
+import type { GalleryEntry } from '../src/gallery';
+import { parseVariant } from '../src/parse';
 import { corsHeaders, isAllowedOrigin } from './cors';
+import { type KvStore, narrate, workersAiModel } from './narration';
 
 export interface Env {
   ASSETS: { fetch: (req: Request) => Promise<Response> };
+  AI: { run(model: string, input: unknown): Promise<unknown> };
+  NARRATION: KvStore;
+}
+
+/** The same facts the page shows, fetched from the same public services. */
+async function loadFacts(entry: GalleryEntry) {
+  const v = parseVariant(entry.query);
+  const vep = await fetchVep(v);
+  const [af, uni] = await Promise.all([fetchAlphaFold(vep.uniprot), fetchFeatures(vep.uniprot)]);
+  return narrationFacts(entry, v, vep, af.description, placeOnProtein(v.pos, uni.features));
 }
 
 export default {
@@ -38,11 +54,22 @@ export default {
       });
     }
 
-    // The narration endpoint itself lands here next (ADR 0003): fact-grounded,
-    // labelled, cached per variant.
-    return new Response(JSON.stringify({ error: 'Not found' }), {
-      status: 404,
+    const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), {
+      status,
       headers: { ...cors, 'Content-Type': 'application/json' },
     });
+
+    if (url.pathname === '/api/narration') {
+      // POST, because browsers send Origin on a same-origin POST but not on a GET.
+      if (request.method !== 'POST') return json({ error: 'Use POST.' }, 405);
+      const result = await narrate(url.searchParams.get('v') ?? '', {
+        model: workersAiModel(env.AI),
+        kv: env.NARRATION,
+        loadFacts,
+      });
+      return json(result, result.status === 'unknown-variant' ? 404 : 200);
+    }
+
+    return json({ error: 'Not found' }, 404);
   },
 };

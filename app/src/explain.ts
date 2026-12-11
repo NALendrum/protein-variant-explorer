@@ -3,7 +3,7 @@
 import type { Feature, VepResult } from './api';
 import { AA_NAME, type ProteinChange } from './parse';
 
-const CHARACTER: Record<string, string> = {
+export const CHARACTER: Record<string, string> = {
   R: 'positively charged', K: 'positively charged', H: 'mildly positive',
   D: 'negatively charged', E: 'negatively charged',
   S: 'water-loving', T: 'water-loving', N: 'water-loving', Q: 'water-loving', Y: 'bulky, water-loving', C: 'sulfur-containing',

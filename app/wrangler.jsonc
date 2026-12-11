@@ -8,5 +8,12 @@
     "directory": "./dist",
     // Lets the Worker hand non-API requests back to the static assets.
     "binding": "ASSETS"
-  }
+  },
+  // Narration (#28, ADR 0002). Workers AI has no local simulation, so
+  // `wrangler dev` spends real neurons; tests use injected fakes instead.
+  "ai": { "binding": "AI", "remote": true },
+  // Per-variant narration cache, keyed v1:<model>:<variant> (ADR 0003 amendment).
+  "kv_namespaces": [
+    { "binding": "NARRATION", "id": "4dc037ed3a74480b91425b13d4fb5c50" }
+  ]
 }
