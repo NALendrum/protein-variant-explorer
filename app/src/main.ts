@@ -2,6 +2,7 @@ import 'molstar/lib/mol-plugin-ui/skin/light.scss';
 import './style.css';
 import { fetchAlphaFold, fetchFeatures, fetchVep } from './api';
 import { explain, placeOnProtein } from './explain';
+import { GALLERY, findGalleryEntry, numberingNote, type GalleryEntry } from './gallery';
 import { parseVariant, AA_NAME } from './parse';
 import { showVariant } from './viewer';
 
@@ -20,7 +21,11 @@ function setStatus(msg: string, isError = false) {
 async function run(query: string) {
   panel.innerHTML = '';
   try {
-    const v = parseVariant(query);
+    // A curated entry wins: it knows the numbering Ensembl accepts, so someone
+    // typing the historical "HBB E6V" lands on the hero instead of a 400.
+    const entry: GalleryEntry | undefined = findGalleryEntry(query);
+    const v = parseVariant(entry ? entry.query : query);
+    const heading = entry ? `${entry.title} — ${entry.displayLabel}` : `${v.gene} ${v.label}`;
     setStatus(`Asking Ensembl about ${v.gene} ${v.label}…`);
     const vep = await fetchVep(v).catch((e: Error) => {
       if (/does not match input sequence/.test(e.message)) {
@@ -32,7 +37,7 @@ async function run(query: string) {
 
     if (vep.consequence !== 'missense_variant') {
       // Truncating card and lost-section view come in the next slice (decision 3).
-      panel.innerHTML = `<h2>${v.gene} ${v.label}</h2>
+      panel.innerHTML = `<h2>${heading}</h2>
         <p>Ensembl classifies this as <b>${vep.consequence.replace(/_/g, ' ')}</b>. This first prototype only
         highlights single-letter swaps (missense changes). A card for changes that cut the protein short is coming next.</p>`;
       setStatus('');
@@ -52,8 +57,10 @@ async function run(query: string) {
     const sentences = explain(v, af.description, vep, place);
     const lowConfidence = af.globalPlddt < 70;
 
+    const note = entry ? numberingNote(entry) : '';
     panel.innerHTML = `
-      <h2>${v.gene} ${v.label}</h2>
+      <h2>${heading}</h2>
+      ${note ? `<p class="note">${note}</p>` : ''}
       ${sentences.map(s => `<p>${s}</p>`).join('')}
       ${lowConfidence ? '<p class="note">AlphaFold is only moderately confident about this protein\'s overall shape, so treat the 3D picture as a sketch.</p>' : ''}
       <dl class="facts">
@@ -73,8 +80,16 @@ async function run(query: string) {
   }
 }
 
+// Build the gallery from the curated list, so there is one source of truth.
+const galleryEl = $('gallery');
+galleryEl.innerHTML = GALLERY.map(
+  e => `<button data-variant="${e.query}" title="${e.blurb}">
+          <span class="g-title">${e.title}</span><span class="g-label">${e.displayLabel}</span>
+        </button>`,
+).join('');
+
 form.addEventListener('submit', ev => { ev.preventDefault(); run(input.value); });
-document.querySelectorAll<HTMLButtonElement>('[data-variant]').forEach(btn =>
+galleryEl.querySelectorAll<HTMLButtonElement>('[data-variant]').forEach(btn =>
   btn.addEventListener('click', () => { input.value = btn.dataset.variant!; run(btn.dataset.variant!); }));
 
 const fromUrl = new URLSearchParams(location.search).get('v');

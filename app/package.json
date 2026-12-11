@@ -5,7 +5,8 @@
     "dev": "vite",
     "build": "tsc -p . && vite build",
     "preview": "vite preview",
-    "deploy": "wrangler deploy"
+    "deploy": "wrangler deploy",
+    "test": "vitest run"
   },
   "dependencies": {
     "molstar": "^5.13.1"
@@ -14,6 +15,7 @@
     "sass": "^1.109.0",
     "typescript": "^7.0.2",
     "vite": "^8.4.2",
+    "vitest": "^5.1.2",
     "wrangler": "^4.42.0"
   },
   "private": true,

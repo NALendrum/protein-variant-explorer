@@ -10,13 +10,10 @@
     <h1>Protein Variant Explorer</h1>
     <p class="tag">See where a genetic change lands on a protein's 3D shape, and why it might matter.</p>
     <form id="search">
-      <input id="variant" placeholder="e.g. TP53 R175H" autocomplete="off" />
+      <input id="variant" placeholder="e.g. TP53 R175H" autocomplete="off" aria-label="Gene and variant" />
       <button type="submit">Explore</button>
     </form>
-    <div class="gallery">
-      Try: <button data-variant="TP53 R175H">TP53 R175H (cancer)</button>
-      <button data-variant="HBB E7V">HBB E7V (sickle cell)</button>
-    </div>
+    <div id="gallery" class="gallery"></div>
     <div id="status" class="status"></div>
   </header>
   <main>

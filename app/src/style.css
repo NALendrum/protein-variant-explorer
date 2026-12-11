@@ -7,8 +7,17 @@ form { display: flex; gap: 8px; }
 input { flex: 0 1 320px; padding: 8px 10px; font-size: 1rem; border: 1px solid #a1a1aa; border-radius: 6px; }
 button { padding: 8px 14px; font-size: .95rem; border: 1px solid #a1a1aa; border-radius: 6px; background: #fafafa; cursor: pointer; }
 form button { background: #e11d48; color: white; border-color: #e11d48; }
-.gallery { margin-top: 8px; font-size: .9rem; color: #52525b; }
-.gallery button { padding: 4px 10px; font-size: .85rem; }
+.gallery { margin-top: 10px; display: flex; flex-wrap: wrap; gap: 8px; }
+.gallery button {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 2px;
+  padding: 8px 12px; min-height: 44px; font: inherit; text-align: left;
+  background: #fff; border: 1px solid #e4e4e7; border-radius: 8px; cursor: pointer;
+  transition: transform .15s ease, border-color .15s ease, box-shadow .15s ease;
+}
+.gallery button:hover { transform: translateY(-2px); border-color: #a1a1aa; box-shadow: 0 2px 8px rgb(0 0 0 / .06); }
+.gallery button:active { transform: translateY(0); }
+.gallery .g-title { font-size: .9rem; font-weight: 600; color: #18181b; }
+.gallery .g-label { font-size: .78rem; color: #71717a; font-variant-numeric: tabular-nums; }
 .status { min-height: 1.4em; margin-top: 8px; color: #52525b; font-size: .9rem; }
 .status.error { color: #b91c1c; }
 main { flex: 1; display: grid; grid-template-columns: minmax(0, 3fr) minmax(280px, 2fr); gap: 16px; padding: 8px 24px; }
