@@ -24,9 +24,18 @@ export function placeOnProtein(pos: number, features: Feature[]): Placement {
   const region =
     REGION_TYPES.map(t => containing.find(f => f.type === t)).find(Boolean) ??
     containing.find(f => f.type === 'Region' && !/disordered|interaction with/i.test(f.description));
-  const nearbySites = features.filter(f => POINT_TYPES.includes(f.type) && Math.abs(f.start - pos) <= 3
+  const near = features.filter(f => POINT_TYPES.includes(f.type) && Math.abs(f.start - pos) <= 3
     && !/microbial infection/i.test(f.description));
-  return { region, nearbySites };
+  // UniProt often lists one site per residue (KRAS has three undescribed
+  // binding sites at 13-15): say each kind once, spanning its positions, so
+  // neither the page nor the narration facts repeat themselves (#31).
+  const merged = new Map<string, Feature>();
+  for (const f of near) {
+    const key = `${f.type}\u0000${f.description}`;
+    const m = merged.get(key);
+    merged.set(key, m ? { ...m, start: Math.min(m.start, f.start), end: Math.max(m.end, f.end) } : { ...f });
+  }
+  return { region, nearbySites: [...merged.values()] };
 }
 
 function regionName(f: Feature): string {
