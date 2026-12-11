@@ -14,11 +14,11 @@
       <button type="submit">Explore</button>
     </form>
     <div id="gallery" class="gallery"></div>
-    <div id="status" class="status"></div>
+    <div id="status" class="status" role="status" aria-live="polite"></div>
   </header>
   <main>
     <div class="stage">
-      <div id="viewer"></div>
+      <div id="viewer" role="region" aria-label="Interactive 3D view of the protein. The caption under the slider describes what is currently shown."></div>
       <div id="scrubber" class="scrubber" hidden>
         <label for="morph">Make the swap</label>
         <input id="morph" type="range" min="0" max="1" step="0.005" value="0"
