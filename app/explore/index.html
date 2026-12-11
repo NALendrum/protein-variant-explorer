@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Protein Variant Explorer (prototype)</title>
+</head>
+<body>
+  <header>
+    <h1>Protein Variant Explorer</h1>
+    <p class="tag">See where a genetic change lands on a protein's 3D shape, and why it might matter.</p>
+    <form id="search">
+      <input id="variant" placeholder="e.g. TP53 R175H" autocomplete="off" aria-label="Gene and variant" />
+      <button type="submit">Explore</button>
+    </form>
+    <div id="gallery" class="gallery"></div>
+    <div id="status" class="status" role="status" aria-live="polite"></div>
+  </header>
+  <main>
+    <div class="stage">
+      <div id="viewer" role="region" aria-label="Interactive 3D view of the protein. The caption under the slider describes what is currently shown."></div>
+      <div id="scrubber" class="scrubber" hidden>
+        <label for="morph">Make the swap</label>
+        <input id="morph" type="range" min="0" max="1" step="0.005" value="0"
+               aria-describedby="beat" />
+        <p id="beat" class="beat" aria-live="polite"></p>
+      </div>
+    </div>
+    <aside id="panel"></aside>
+  </main>
+  <footer>Built on Ensembl VEP, AlphaMissense, ClinVar, UniProt, AlphaFold DB and Mol*.</footer>
+  <script type="module" src="../src/main.ts"></script>
+</body>
+</html>

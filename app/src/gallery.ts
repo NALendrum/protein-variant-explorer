@@ -37,10 +37,12 @@ export const GALLERY: GalleryEntry[] = [
     rsid: 'rs334',
     historicalPos: 6,
     aliases: ['HBB E6V', 'HBB p.Glu6Val', 'HBB Glu6Val', 'sickle', 'sickle cell'],
+    // Relative to the tool's page at /explore/, so the whole site stays
+    // portable under any base path (CONTEXT decision 22 moved it here).
     structures: {
-      wt: 'structures/AF-P68871-F1-wt.pdb',
-      mutant: 'structures/AF-P68871-F1-E6V.pdb',
-      morph: 'structures/AF-P68871-F1-E6V-morph.pdb',
+      wt: '../structures/AF-P68871-F1-wt.pdb',
+      mutant: '../structures/AF-P68871-F1-E6V.pdb',
+      morph: '../structures/AF-P68871-F1-E6V-morph.pdb',
       frames: 9,
     },
   },
