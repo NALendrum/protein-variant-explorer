@@ -15,6 +15,7 @@ from place import (
     ENTRIES,
     IDEAL,
     entry_paths,
+    site_plddt,
     build_morph_frames,
     dihedral,
     angle,
@@ -87,14 +88,14 @@ class TestMutateResidue(unittest.TestCase):
         r = self.res(self.mut)
         for g in ("CG1", "CG2"):
             d = float(np.linalg.norm(r[g]["xyz"] - r["CB"]["xyz"]))
-            self.assertAlmostEqual(d, IDEAL["VAL"]["bond"], places=3)
+            self.assertAlmostEqual(d, 1.521, places=3)
 
     def test_val_gammas_sit_at_ideal_angle(self):
         r = self.res(self.mut)
         for g in ("CG1", "CG2"):
             self.assertAlmostEqual(
                 angle(r["CA"]["xyz"], r["CB"]["xyz"], r[g]["xyz"]),
-                IDEAL["VAL"]["angle"],
+                110.5,
                 places=2,
             )
 
@@ -280,6 +281,141 @@ class TestEntries(unittest.TestCase):
             wt = parse_pdb(entry_paths(e)["wt"])
             names = {a["resname"] for a in wt if a["resseq"] == e["resseq"]}
             self.assertEqual(names, {e["wt_res"]}, e["id"])
+
+
+def _plane_rms(points):
+    """Largest distance of any point from the best-fit plane through them."""
+    p = np.array(points)
+    c = p - p.mean(axis=0)
+    normal = np.linalg.svd(c)[2][-1]
+    return float(np.max(np.abs(c @ normal)))
+
+
+class _SideChainCase:
+    """Shared checks for one built side chain; subclasses set the site."""
+
+    PDB = ""
+    RESSEQ = 0
+    TARGET = ""
+    EXPECT = ()
+
+    @classmethod
+    def setUpClass(cls):
+        cls.wt = parse_pdb(cls.PDB)
+        cls.mut = mutate_residue(cls.wt, cls.RESSEQ, cls.TARGET)
+        cls.site = {a["name"]: a for a in cls.mut if a["resseq"] == cls.RESSEQ}
+        cls.xyz = {k: v["xyz"] for k, v in cls.site.items()}
+
+    def dist(self, a, b):
+        return float(np.linalg.norm(self.xyz[a] - self.xyz[b]))
+
+    def test_new_atoms_follow_cb_in_the_models_own_order(self):
+        """AlphaFold writes N, CA, C, CB, O; the kept atoms keep that order and the new side chain follows CB."""
+        kept = [a["name"] for a in self.wt if a["resseq"] == self.RESSEQ and a["name"] in ("N", "CA", "C", "O", "CB")]
+        i = kept.index("CB") + 1
+        names = [a["name"] for a in self.mut if a["resseq"] == self.RESSEQ]
+        self.assertEqual(names, kept[:i] + list(self.EXPECT) + kept[i:])
+
+    def test_renamed(self):
+        self.assertTrue(all(a["resname"] == self.TARGET for a in self.site.values()))
+
+    def test_backbone_and_cb_unchanged(self):
+        wt = {a["name"]: a for a in self.wt if a["resseq"] == self.RESSEQ}
+        for name in ("N", "CA", "C", "O", "CB"):
+            np.testing.assert_allclose(self.xyz[name], wt[name]["xyz"], atol=1e-9)
+
+    def test_elements_follow_names(self):
+        for name in self.EXPECT:
+            self.assertEqual(self.site[name]["element"], name[0], name)
+
+    def test_no_clash_with_the_rest_of_the_protein(self):
+        others = np.array([a["xyz"] for a in self.mut if abs(a["resseq"] - self.RESSEQ) > 1])
+        for name in self.EXPECT:
+            dmin = float(np.min(np.linalg.norm(others - self.xyz[name], axis=1)))
+            self.assertGreater(dmin, 2.2, f"{name} clashes at {dmin:.2f} A")
+
+
+class TestLysine(_SideChainCase, unittest.TestCase):
+    """HBB E6K (HbC): Glu7 -> Lys, the same site as sickle cell (#23)."""
+
+    PDB, RESSEQ, TARGET = WT_PDB, HERO_RESSEQ, "LYS"
+    EXPECT = ("CG", "CD", "CE", "NZ")
+
+    def test_chain_bond_lengths(self):
+        for a, b, d in (("CB", "CG", 1.52), ("CG", "CD", 1.52), ("CD", "CE", 1.52), ("CE", "NZ", 1.489)):
+            self.assertAlmostEqual(self.dist(a, b), d, delta=0.01, msg=f"{a}-{b}")
+
+    def test_chain_bond_angles_are_tetrahedral(self):
+        for a, b, c in (("CA", "CB", "CG"), ("CB", "CG", "CD"), ("CG", "CD", "CE"), ("CD", "CE", "NZ")):
+            ang = angle(self.xyz[a], self.xyz[b], self.xyz[c])
+            self.assertTrue(108.0 < ang < 116.0, f"{a}-{b}-{c} {ang:.1f}")
+
+
+TP53_WT_PDB = "../../app/public/structures/AF-P04637-F1-wt.pdb"
+BRAF_WT_PDB = "../../app/public/structures/AF-P15056-F1-wt.pdb"
+
+
+class TestHistidine(_SideChainCase, unittest.TestCase):
+    """TP53 R175H: Arg175 -> His, a planar five-membered ring (#24)."""
+
+    PDB, RESSEQ, TARGET = TP53_WT_PDB, 175, "HIS"
+    EXPECT = ("CG", "ND1", "CD2", "CE1", "NE2")
+
+    def test_ring_and_cb_are_planar(self):
+        self.assertLess(_plane_rms([self.xyz[n] for n in ("CB", *self.EXPECT)]), 0.05)
+
+    def test_ring_bond_lengths(self):
+        for a, b, d in (("CB", "CG", 1.497), ("CG", "ND1", 1.378), ("CG", "CD2", 1.354),
+                        ("ND1", "CE1", 1.321), ("CD2", "NE2", 1.374)):
+            self.assertAlmostEqual(self.dist(a, b), d, delta=0.01, msg=f"{a}-{b}")
+
+    def test_ring_closes(self):
+        """CE1-NE2 is never placed directly; it closes only if the geometry is right."""
+        self.assertAlmostEqual(self.dist("CE1", "NE2"), 1.32, delta=0.05)
+
+
+class TestGlutamate(_SideChainCase, unittest.TestCase):
+    """BRAF V600E: Val600 -> Glu, a planar carboxylate (#25)."""
+
+    PDB, RESSEQ, TARGET = BRAF_WT_PDB, 600, "GLU"
+    EXPECT = ("CG", "CD", "OE1", "OE2")
+
+    def test_bond_lengths(self):
+        for a, b, d in (("CB", "CG", 1.52), ("CG", "CD", 1.516), ("CD", "OE1", 1.249), ("CD", "OE2", 1.249)):
+            self.assertAlmostEqual(self.dist(a, b), d, delta=0.01, msg=f"{a}-{b}")
+
+    def test_carboxylate_is_planar(self):
+        self.assertLess(_plane_rms([self.xyz[n] for n in ("CG", "CD", "OE1", "OE2")]), 0.02)
+
+    def test_carboxylate_angle(self):
+        self.assertAlmostEqual(angle(self.xyz["OE1"], self.xyz["CD"], self.xyz["OE2"]), 123.0, delta=3.0)
+
+
+class TestMoreEntries(unittest.TestCase):
+    """The Morph entries of decision 27 (#23-#25)."""
+
+    def entry(self, id_):
+        return next(e for e in ENTRIES if e["id"] == id_)
+
+    def test_lists_every_morph_entry(self):
+        ids = {e["id"] for e in ENTRIES}
+        self.assertTrue({"hbb-sickle", "kras-g12v", "hbb-hbc", "tp53-r175h", "braf-v600e"} <= ids)
+
+    def test_file_names(self):
+        for id_, stem in (("hbb-hbc", "AF-P68871-F1-E6K"), ("tp53-r175h", "AF-P04637-F1-R175H"),
+                          ("braf-v600e", "AF-P15056-F1-V600E")):
+            self.assertEqual(os.path.basename(entry_paths(self.entry(id_))["morph"]), f"{stem}-morph.pdb")
+
+    def test_site_plddt_is_read_from_the_model(self):
+        self.assertAlmostEqual(site_plddt(self.entry("tp53-r175h")), 96.62, places=2)
+        self.assertAlmostEqual(site_plddt(self.entry("braf-v600e")), 49.06, places=2)
+
+    def test_built_morphs_stay_small_enough_to_serve(self):
+        """Cloudflare's static-asset cap is 25 MiB a file; stay well under it."""
+        for e in ENTRIES:
+            p = entry_paths(e)["morph"]
+            if os.path.exists(p):
+                self.assertLess(os.path.getsize(p), 8 * 1024 * 1024, e["id"])
 
 
 if __name__ == "__main__":

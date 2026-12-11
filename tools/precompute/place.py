@@ -24,17 +24,64 @@ import numpy as np
 Atom = dict[str, Any]
 
 # Ideal internal coordinates for the side chains we can build, in angstroms and
-# degrees. `chi1` is the N-CA-CB-CG1 dihedral; Val's most populated rotamer is
-# trans (~175 degrees).
+# degrees (Engh & Huber-style values). Each atom is placed from three atoms
+# already known, by bond length, bond angle and dihedral. A dihedral is either
+# fixed, or a named chi angle plus an offset, and each residue lists a few
+# common rotamers (values for those chi angles). The placer tries each and
+# keeps the one furthest from the rest of the protein: a tiny rotamer library,
+# not a full one.
+#
+# Val keeps its single trans rotamer (chi1 ~175), so the sickle-cell hero's
+# published files do not change.
+Torsion = float | tuple[str, float]
 IDEAL: dict[str, dict[str, Any]] = {
     "VAL": {
-        "bond": 1.521,
-        "angle": 110.5,
-        "chi1": 175.0,
-        # CG2 sits one tetrahedral step round the CB from CG1.
-        "chi2_offset": -122.0,
-        "atoms": ("CG1", "CG2"),
-        "element": {"CG1": "C", "CG2": "C"},
+        "atoms": [
+            ("CG1", "C", ("N", "CA", "CB"), 1.521, 110.5, ("chi1", 0.0)),
+            # CG2 sits one tetrahedral step round the CB from CG1.
+            ("CG2", "C", ("N", "CA", "CB"), 1.521, 110.5, ("chi1", -122.0)),
+        ],
+        "rotamers": [{"chi1": 175.0}],
+    },
+    "LYS": {
+        "atoms": [
+            ("CG", "C", ("N", "CA", "CB"), 1.520, 114.1, ("chi1", 0.0)),
+            ("CD", "C", ("CA", "CB", "CG"), 1.520, 111.3, ("chi2", 0.0)),
+            ("CE", "C", ("CB", "CG", "CD"), 1.520, 111.3, ("chi3", 0.0)),
+            ("NZ", "N", ("CG", "CD", "CE"), 1.489, 111.9, ("chi4", 0.0)),
+        ],
+        "rotamers": [
+            {"chi1": c1, "chi2": c2, "chi3": 180.0, "chi4": 180.0}
+            for c1 in (-65.0, 180.0, 62.0) for c2 in (180.0, -65.0, 65.0)
+        ],
+    },
+    "GLU": {
+        "atoms": [
+            ("CG", "C", ("N", "CA", "CB"), 1.520, 114.1, ("chi1", 0.0)),
+            ("CD", "C", ("CA", "CB", "CG"), 1.516, 112.6, ("chi2", 0.0)),
+            ("OE1", "O", ("CB", "CG", "CD"), 1.249, 118.4, ("chi3", 0.0)),
+            # The carboxylate is planar: OE2 is OE1 turned half a circle.
+            ("OE2", "O", ("CB", "CG", "CD"), 1.249, 118.4, ("chi3", 180.0)),
+        ],
+        "rotamers": [
+            {"chi1": c1, "chi2": c2, "chi3": c3}
+            for c1 in (-65.0, 180.0, 62.0) for c2 in (180.0, -65.0, 65.0) for c3 in (-10.0, 60.0)
+        ],
+    },
+    "HIS": {
+        "atoms": [
+            ("CG", "C", ("N", "CA", "CB"), 1.497, 113.8, ("chi1", 0.0)),
+            ("ND1", "N", ("CA", "CB", "CG"), 1.378, 122.7, ("chi2", 0.0)),
+            ("CD2", "C", ("CA", "CB", "CG"), 1.354, 131.0, ("chi2", 180.0)),
+            # The ring is flat, so both far atoms sit trans to CB.
+            ("CE1", "C", ("CB", "CG", "ND1"), 1.321, 109.0, 180.0),
+            ("NE2", "N", ("CB", "CG", "CD2"), 1.374, 107.0, 180.0),
+        ],
+        "rotamers": [
+            {"chi1": c1, "chi2": c2}
+            # The ring is rigid, so chi2 is the only freedom it has: sample it finely.
+            for c1 in (-65.0, -50.0, -80.0, 180.0, 62.0) for c2 in (float(x) for x in range(-180, 180, 15))
+        ],
     },
 }
 
@@ -151,11 +198,28 @@ def write_multimodel_pdb(frames: list[list[Atom]], path: str) -> None:
 # --- mutation ---------------------------------------------------------------
 
 
+def _build_side_chain(known: dict[str, np.ndarray], spec: dict[str, Any], rotamer: dict[str, float]) -> dict[str, np.ndarray]:
+    xyz = dict(known)
+    built: dict[str, np.ndarray] = {}
+    for name, _el, (a, b, c), bond, ang, tors in spec["atoms"]:
+        dih = tors if isinstance(tors, float) else rotamer[tors[0]] + tors[1]
+        built[name] = xyz[name] = place_atom(xyz[a], xyz[b], xyz[c], bond, ang, dih)
+    return built
+
+
+def _clearance(built: dict[str, np.ndarray], others: np.ndarray) -> float:
+    """Closest approach of any built atom to the rest of the protein."""
+    if not len(others):
+        return float("inf")
+    return min(float(np.min(np.linalg.norm(others - p, axis=1))) for p in built.values())
+
+
 def mutate_residue(atoms: list[Atom], resseq: int, target: str) -> list[Atom]:
     """Replace one residue's side chain, keeping backbone (and CB, if any) untouched.
 
     A glycine has no CB, so one is built from the backbone at ideal geometry
-    before the target's own side-chain atoms are hung off it.
+    before the target's own side-chain atoms are hung off it. Of the target's
+    listed rotamers, the one with the most room is kept.
     """
     if target not in IDEAL:
         raise ValueError(f"no ideal geometry for {target}")
@@ -165,17 +229,19 @@ def mutate_residue(atoms: list[Atom], resseq: int, target: str) -> list[Atom]:
     if missing:
         raise ValueError(f"residue {resseq} lacks {sorted(missing)}; cannot rebuild")
 
-    n, ca, c = site["N"]["xyz"], site["CA"]["xyz"], site["C"]["xyz"]
+    known = {k: site[k]["xyz"] for k in ("N", "CA", "C")}
     new: dict[str, np.ndarray] = {}
     if "CB" in site:
-        cb = site["CB"]["xyz"]
+        known["CB"] = site["CB"]["xyz"]
     else:
-        cb = place_atom(c, n, ca, CB_IDEAL["bond"], CB_IDEAL["angle"], CB_IDEAL["dihedral"])
-        new["CB"] = cb
-    for i, name in enumerate(spec["atoms"]):
-        chi = spec["chi1"] + (0.0 if i == 0 else spec["chi2_offset"])
-        new[name] = place_atom(n, ca, cb, spec["bond"], spec["angle"], chi)
-    elements = {"CB": "C", **spec["element"]}
+        known["CB"] = new["CB"] = place_atom(
+            known["C"], known["N"], known["CA"], CB_IDEAL["bond"], CB_IDEAL["angle"], CB_IDEAL["dihedral"]
+        )
+    others = np.array([a["xyz"] for a in atoms if abs(a["resseq"] - resseq) > 1])
+    candidates = [_build_side_chain(known, spec, r) for r in spec["rotamers"]]
+    # max() keeps the first of equals, so a one-rotamer residue is unaffected.
+    new.update(max(candidates, key=lambda b: _clearance(b, others)))
+    elements = {"CB": "C", **{name: el for name, el, *_ in spec["atoms"]}}
 
     # The new atoms go straight after the last atom kept from this residue, so
     # the residue reads N, CA, C, O, CB, ... as PDB order expects.
@@ -250,6 +316,33 @@ ENTRIES: list[dict[str, Any]] = [
         "label": "G12V",
         "frames": 9,
     },
+    {
+        "id": "hbb-hbc",
+        "uniprot": "P68871",
+        "resseq": 7,  # the sickle cell site; displayed as Glu6
+        "wt_res": "GLU",
+        "target": "LYS",
+        "label": "E6K",
+        "frames": 9,
+    },
+    {
+        "id": "tp53-r175h",
+        "uniprot": "P04637",
+        "resseq": 175,
+        "wt_res": "ARG",
+        "target": "HIS",
+        "label": "R175H",
+        "frames": 9,
+    },
+    {
+        "id": "braf-v600e",
+        "uniprot": "P15056",
+        "resseq": 600,
+        "wt_res": "VAL",
+        "target": "GLU",
+        "label": "V600E",
+        "frames": 9,
+    },
 ]
 
 STRUCTURES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "app", "public", "structures")
@@ -265,6 +358,12 @@ def entry_paths(entry: dict[str, Any]) -> dict[str, str]:
     }
 
 
+def site_plddt(entry: dict[str, Any]) -> float:
+    """AlphaFold's confidence (pLDDT, in the B-factor column) at the site's CA."""
+    wt = parse_pdb(entry_paths(entry)["wt"])
+    return next(a["bfac"] for a in wt if a["resseq"] == entry["resseq"] and a["name"] == "CA")
+
+
 def build_entry(entry: dict[str, Any]) -> None:
     p = entry_paths(entry)
     wt = parse_pdb(p["wt"])
@@ -272,7 +371,8 @@ def build_entry(entry: dict[str, Any]) -> None:
     frames = build_morph_frames(wt, mut, entry["resseq"], n=entry["frames"])
     write_pdb(mut, p["mutant"])
     write_multimodel_pdb(frames, p["morph"])
-    print(f"{entry['id']}: mutant ({len(mut)} atoms) and {len(frames)}-frame morph")
+    kb = os.path.getsize(p["morph"]) // 1024
+    print(f"{entry['id']}: mutant ({len(mut)} atoms), {len(frames)}-frame morph ({kb} KiB), site pLDDT {site_plddt(entry):.1f}")
 
 
 def main() -> None:

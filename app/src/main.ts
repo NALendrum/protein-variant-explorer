@@ -2,7 +2,7 @@ import 'molstar/lib/mol-plugin-ui/skin/light.scss';
 import './style.css';
 import { fetchAlphaFold, fetchFeatures, fetchVep } from './api';
 import { explain, placeOnProtein } from './explain';
-import { GALLERY, beatsFor, findGalleryEntry, morphOnlyNote, numberingNote, zoomsToCell, type GalleryEntry } from './gallery';
+import { GALLERY, beatsFor, findGalleryEntry, morphOnlyNote, numberingNote, siteConfidenceNote, zoomsToCell, type GalleryEntry } from './gallery';
 import type { Beat } from './morph';
 import { beatAt } from './morph';
 import { stageAt, zoomProgress } from './zoom';
@@ -133,10 +133,12 @@ async function run(query: string) {
 
     const note = entry ? numberingNote(entry) : '';
     const morphNote = entry ? morphOnlyNote(entry) : '';
+    const siteNote = entry ? siteConfidenceNote(entry) : '';
     panel.innerHTML = `
       <h2>${heading}</h2>
       ${note ? `<p class="note">${note}</p>` : ''}
       ${morphNote ? `<p class="note">${morphNote}</p>` : ''}
+      ${siteNote ? `<p class="note">${siteNote}</p>` : ''}
       ${sentences.map(s => `<p>${s}</p>`).join('')}
       ${lowConfidence ? '<p class="note">AlphaFold is only moderately confident about this protein\'s overall shape, so treat the 3D picture as a sketch.</p>' : ''}
       <dl class="facts">

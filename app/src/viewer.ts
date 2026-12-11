@@ -103,10 +103,11 @@ export async function showMorph(el: HTMLElement, opts: {
   // end. One scene with this flag beats a scene per scale: no second WebGL
   // context, no crossfade seam in the one continuous motion.
   // See docs/research/2026-12-11-multiscale-camera-in-molstar.md.
-  // A Morph entry has no zoom to own, so it hands the camera back to Mol*
-  // (the previous scene may have been the Story, which left it manual).
+  // Both paths own the camera: the Story drives it through the zoom, and a
+  // Morph entry focuses the site itself below. Left to Mol*, a large model
+  // (BRAF) auto-resets to the whole protein after that focus lands.
   plugin.canvas3d?.setProps({
-    camera: { manualReset: opts.zoom },
+    camera: { manualReset: true },
     cameraClipping: { far: true, minNear: 1 },
     sceneRadiusFactor: 2,
   });
@@ -137,8 +138,14 @@ export async function showMorph(el: HTMLElement, opts: {
 
   // A Morph entry has no beat 3: the morph alone, on Mol*'s own camera.
   if (!opts.zoom) {
+    // manualReset also stops Mol* updating the radius ceiling, so set it from
+    // this scene, or the focus below is clamped by whatever came before.
+    // The canvas has not measured the scene yet (its bounding sphere is still
+    // zero here), so take the size from the structure itself.
+    const sceneRadius = structure.data?.boundary.sphere.radius ?? 100;
+    plugin.canvas3d!.camera.setState({ radiusMax: sceneRadius * 2 }, 0);
     const siteData = site?.cell?.obj?.data;
-    if (siteData) plugin.managers.camera.focusLoci(Structure.toStructureElementLoci(siteData), { extraRadius: 18 });
+    if (siteData) plugin.managers.camera.focusLoci(Structure.toStructureElementLoci(siteData), { extraRadius: 18, durationMs: 0 });
     let shown = -1;
     return async (progress: number) => {
       const { modelIndex } = morphState(progress, opts.frames);

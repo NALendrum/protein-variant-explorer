@@ -1,12 +1,13 @@
 # Precompute: gallery mutant structures and morph trajectories
 
 Builds the morph assets for every entry in `ENTRIES` in `place.py`: the HBB
-sickle-cell Story (issue #5) and the Morph entries (KRAS G12V first, issue #22).
+sickle-cell Story (issue #5) and the Morph entries: KRAS G12V (#22), HBB E6K
+(#23), TP53 R175H (#24), BRAF V600E (#25).
 A glycine wild type has no CB, so one is built at ideal geometry first.
 
 ```bash
 python3 place.py            # writes into app/public/structures
-python3 -m unittest test_place   # 34 geometry/trajectory/entry tests
+python3 -m unittest test_place   # 61 geometry/trajectory/entry tests
 ```
 
 Requires `numpy` only.
@@ -32,7 +33,10 @@ When PyMOL or FoldX is available, diff its Glu7Val output against
 2. Add it to `ENTRIES` (UniProt numbering for `resseq`) and run `place.py`.
 3. Point the entry's `structures` in `app/src/gallery.ts` at the outputs.
 
-The target residue must be in `IDEAL`; today that is Val only.
+The target residue must be in `IDEAL`: Val, Lys, Glu, His today. Each lists a
+few common rotamers; the placer keeps the one with the most room (a tiny
+rotamer library, not a full one). `place.py` prints each site's pLDDT: record it
+as `sitePlddt` on the gallery entry, which says a value under 70 on screen.
 
 ## Outputs
 
@@ -44,6 +48,9 @@ The target residue must be in `IDEAL`; today that is Val only.
 | `AF-P01116-F1-wt.pdb` | KRAS AlphaFold wild type, model v6 |
 | `AF-P01116-F1-G12V.pdb` | Mutant: backbone untouched, CB + Val CG1/CG2 built |
 | `AF-P01116-F1-G12V-morph.pdb` | 9-model trajectory, side chain grows out of CA |
+| `AF-P68871-F1-E6K*.pdb` | HbC: Lys at the sickle site |
+| `AF-P04637-F1-{wt,R175H}*.pdb` | TP53, His ring at 175 (site pLDDT 96.6) |
+| `AF-P15056-F1-{wt,V600E}*.pdb` | BRAF, Glu at 600 (site pLDDT 49.1, said on screen); morph 4.0 MiB raw, ~0.95 MB gzipped |
 
 Residue **7** in UniProt numbering is the sickle site, displayed to users as the
 historical **Glu6Val** (issue #4).

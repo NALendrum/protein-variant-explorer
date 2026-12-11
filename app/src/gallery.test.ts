@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { GALLERY, beatsFor, findGalleryEntry, heroEntry, morphOnlyNote, numberingNote, zoomsToCell } from './gallery';
+import { GALLERY, beatsFor, findGalleryEntry, heroEntry, morphOnlyNote, numberingNote, siteConfidenceNote, zoomsToCell } from './gallery';
 import { parseVariant } from './parse';
 
 describe('gallery', () => {
@@ -123,5 +123,70 @@ describe('KRAS G12V, the first Morph entry', () => {
   it('is found by the spellings a learner types', () => {
     expect(findGalleryEntry('KRAS G12V')?.id).toBe('kras-g12v');
     expect(findGalleryEntry('kras p.gly12val')?.id).toBe('kras-g12v');
+  });
+});
+
+describe('the Morph entries of decision 27 (#23-#25)', () => {
+  const byId = (id: string) => GALLERY.find(e => e.id === id)!;
+
+  it('orders the gallery Story first, then the Morph entries', () => {
+    expect(GALLERY.map(e => e.id)).toEqual(['hbb-sickle', 'kras-g12v', 'hbb-hbc', 'tp53-r175h', 'braf-v600e']);
+  });
+
+  it('makes every entry beyond the Story a Morph entry with structures', () => {
+    for (const e of GALLERY.slice(1)) {
+      expect(e.kind).toBe('morph');
+      expect(e.structures?.frames).toBe(9);
+    }
+  });
+
+  it.each([
+    ['hbb-hbc', 'HBB:p.Glu7Lys', 'HBB p.Glu6Lys', 'rs33930165', 'AF-P68871-F1-E6K'],
+    ['tp53-r175h', 'TP53:p.Arg175His', 'TP53 p.Arg175His', 'rs28934578', 'AF-P04637-F1-R175H'],
+    ['braf-v600e', 'BRAF:p.Val600Glu', 'BRAF p.Val600Glu', 'rs113488022', 'AF-P15056-F1-V600E'],
+  ])('%s queries %s, shows %s, carries %s and its morph', (id, hgvs, label, rsid, stem) => {
+    const e = byId(id);
+    expect(parseVariant(e.query).hgvs).toBe(hgvs);
+    expect(e.displayLabel).toBe(label);
+    expect(e.rsid).toBe(rsid);
+    expect(e.structures!.morph).toBe(`../structures/${stem}-morph.pdb`);
+  });
+
+  it('HbC shares the sickle cell off-by-one and says so', () => {
+    const e = byId('hbb-hbc');
+    expect(e.historicalPos).toBe(6);
+    expect(findGalleryEntry('HBB E6K')?.id).toBe('hbb-hbc');
+    expect(numberingNote(e)).toContain('Glu7Lys');
+  });
+
+  it("each Morph entry's captions name its own two residues and borrow no sickle cell story", () => {
+    const want: Record<string, [string, string]> = {
+      'hbb-hbc': ['glutamate', 'lysine'], 'tp53-r175h': ['arginine', 'histidine'], 'braf-v600e': ['valine', 'glutamate'],
+    };
+    for (const [id, [from, to]] of Object.entries(want)) {
+      const text = beatsFor(byId(id)).map(b => b.caption).join(' ').toLowerCase();
+      expect(text).toContain(from);
+      expect(text).toContain(to);
+      // Naming the sickle cell *site* is a fact; borrowing its fibre-to-cell story is not.
+      expect(text).not.toMatch(/fibre|red blood cell|stick|clump/);
+    }
+  });
+
+  it('records AlphaFold confidence at the site for every morph', () => {
+    for (const e of GALLERY.filter(e => e.structures)) expect(e.sitePlddt).toBeGreaterThan(0);
+  });
+});
+
+describe('siteConfidenceNote (#24, #25)', () => {
+  const byId = (id: string) => GALLERY.find(e => e.id === id)!;
+
+  it('says a low-confidence site out loud (BRAF V600, pLDDT 49)', () => {
+    const note = siteConfidenceNote(byId('braf-v600e'));
+    expect(note).toMatch(/low confidence/i);
+    expect(note).toContain('49');
+  });
+
+  it('stays quiet where AlphaFold is confident (TP53 175, pLDDT 97)', () => {
+    expect(siteConfidenceNote(byId('tp53-r175h'))).toBe('');
   });
 });
