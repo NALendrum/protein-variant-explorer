@@ -58,6 +58,24 @@ A public web app: type a gene and a variant, see where the change sits on the pr
 
 17. **Code lives in a new public GitHub repo `protein-variant-explorer`; hosted on Cloudflare (Pages/Workers) + Supabase free tier** (2026-12-09, Nick's go-ahead given). This local folder is the working tree; first commit = current slice-0 app plus the CONTEXT/ADR docs.
 
+18. **No deadline or timebox; "always demoable" is the standing constraint** (2026-12-11). `main` stays deployable and the sickle-cell hero always works, so the project can be shown on any day without a scramble.
+
+19. **Two audiences, both real: (c) recruiters skimming a link then engineers reading the repo, and (d) actual learners using it** (2026-12-11). This raises the bar on two axes at once: the first screen must land the wow in ~60 seconds *and* the teaching quality and robustness must hold up for someone genuinely trying to learn. The current unstyled prototype shell undercuts the first; template-only explanations undercut the second.
+
+20. **Curated gallery is enough for now, but arbitrary-gene support is an explicit eventual goal** (2026-12-11). Free search keeps the static (non-morph) view and says so honestly in the meantime. This confirms the two-tier plan of decision 11 and makes the schematic in-browser swap (and ultimately the Rust→WASM placer of decision 16) a committed destination rather than a maybe.
+
+21. **Next chunk is #7, the atom-to-cell zoom** (2026-12-11), finishing slice (a). Ranking agreed: **#7 → polish the tool → AI narration → expand the gallery → slice (b)**. #7 is the signature wow *and* the best teaching moment, so it serves both audiences of decision 19 at once; polish lands better on a finished feature.
+
+22. **The site splits into two views: a landing page and the tool on its own page** (2026-12-11). The landing page carries the usual company-site furniture — hero, about me, who the tool is for / use cases — and links through to the explorer, which lives at its own route. Sequencing: **polish the tool first**, then build the landing page. The `design-taste-frontend` skill drives the landing page (its proper shape: a company/landing page); it is *not* applied to the tool view, which is an instrument, not a landing page.
+
+23. **The quality bar gets written down in `CONSTRAINTS.md`** (2026-12-11), now that real learners are an audience (decision 19d): WCAG 2.2 AA for the UI, "always demoable" (decision 18), tests red-first, no unexplained skipped tests, and an honesty rule — every prediction labelled as a prediction, never medical advice. Short and enforced, not a wishlist.
+
+24. **Beat 3 is a live render in the existing Mol☆ canvas, not a video** (2026-12-11), so the one scrubber honestly drives all three beats. Technology confirmed present in the pinned `molstar@5.13.1`: `camera.setState({target, radius}, 0)` on a log ramp for the pull-back (`linear-relative` is constant speed relative to visible radius — the powers-of-ten curve), the `auto-lod` preset to hand off ball-and-stick → cartoon → gaussian-surface by camera distance, `StructureInstances` for crowds, and `.ply` meshes via `parse().shape()`. **Named fallback:** render the identical scene offline with `HeadlessPluginContext.getAnimation()` / `encodeMp4Animation` and scrub frames — not wasted work, since it comes from the same Mol☆ state.
+
+25. **The sickled red blood cell is generated parametrically in code** (2026-12-11), from the published biconcave-disc geometry, deformed for the sickled form. Not a hand-modelled Blender asset: this keeps the repo asset-light, reproducible and testable like the mutant structure, and it is real published geometry rather than an artist's impression — which matters for the learner audience (decision 19d).
+
+26. **The fibre uses real crystal contacts: `symmetryMatesStructure()` on PDB 2HBS** (2026-12-11), the experimentally determined sickle-fibre structure in which the Val6 contact is genuine. Clearly labelled as an experimental structure, distinct from the AlphaFold prediction. Falls back to synthetic helical instance transforms only if the symmetry expansion does not read well visually.
+
 ## Open questions
 - (none — design tree complete; next step is the slice-(a) morph task breakdown)
 
