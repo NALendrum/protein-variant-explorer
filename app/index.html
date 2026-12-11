@@ -1,3 +1,219 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><title>Protein Variant Explorer</title></head>
-<body><p><a href="./explore/?v=HBB%20E7V">See the sickle cell story</a></p></body></html>
+<html lang="en" data-type="software" data-radius="soft" data-ground="sage" data-buttons="pill" data-motion>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Protein Variant Explorer: see what one changed letter does to a protein</title>
+<meta name="description" content="A free web tool for students and researchers: type a gene and a variant, and watch the change on the protein's 3D shape, from one building block out to a whole blood cell.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Protein Variant Explorer: see what one changed letter does to a protein">
+<meta property="og:description" content="Type a gene and a variant, and watch the change on the protein's 3D shape, from one building block out to a whole blood cell.">
+<meta name="site-kind" content="software">
+<meta name="page-type" content="software">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Host+Grotesk:wght@400..700&family=JetBrains+Mono:wght@400..500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/assets/system.css">
+<link rel="stylesheet" href="/assets/ui/cards.css">
+<link rel="stylesheet" href="/assets/motion/motion.css">
+<link rel="stylesheet" href="/assets/backgrounds/backgrounds.css">
+<link rel="stylesheet" href="/assets/layout/layout.css">
+<link rel="stylesheet" href="/assets/icons/icon.css">
+<meta name="theme-color" content="#f7f9f8">
+<script>document.documentElement.classList.add('m-enter');setTimeout(()=>document.documentElement.classList.add('m-enter-done'),700)</script>
+<script src="/assets/backgrounds/backgrounds.js"></script>
+<script>document.documentElement.classList.add('mo-js');setTimeout(()=>document.documentElement.classList.add('mo-safe'),2500)</script>
+<link rel="modulepreload" href="/assets/moments/moments.js">
+<link rel="modulepreload" href="/assets/moments/lib.js">
+<link rel="modulepreload" href="/assets/moments/marquee-row/moment.js">
+<style>
+:root {
+  --p-bg: #f7f9f8; --p-surface: #ebf0ee; --p-ink: #06525c; --p-muted: #2f737d;
+  --p-accent: #06525c; --p-accent-ink: #f7f9f8; --p-action: #06525c; --p-action-ink: #f7f9f8;
+  --p-inv-bg: #06525c; --p-inv-surface: #205d66; --p-inv-ink: #f7f9f8; --p-inv-muted: #c1d0d2;
+  --p-inv-accent: #f7f9f8; --p-inv-accent-ink: #06525c; --p-inv-action: #f7f9f8; --p-inv-action-ink: #06525c;
+  --font-display: "Host Grotesk", system-ui, sans-serif;
+  --font-text: "Host Grotesk", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  --display-weight: 500; --display-tracking: -0.035em; --display-tracking-xl: -0.04em;
+}
+
+#sources .marquee-row { --p-h: 92px; }
+.d-win__body { overflow: hidden; }
+.shot { display: block; width: 100%; }
+
+</style>
+</head>
+<body>
+<!-- type: software
+     deal: hero centred, nav nav-mega, close close-type, footer footer-statement, rhythm space,
+           buttons pill, mark initial, grounds paper + topglow
+     moments: marquee-row in #sources -->
+
+<header class="nav">
+  <div class="wrap nav__bar">
+    <a class="skip-link" href="#top">Skip to content</a>
+    <a class="nav__logo" href="#top"><span class="mark mark--initial" aria-hidden="true">P</span>Protein Variant Explorer</a>
+    <nav class="nav__links" aria-label="Main">
+      <div class="nav__item">
+        <a class="nav__link" href="#how">How it works <svg class="chev" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 4.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></a>
+        <div class="nav__menu">
+          <div class="wrap grid">
+            <div class="menu-col span-3">
+              <p class="t-label">On screen</p>
+              <a href="#how">The swap<span>One building block changes</span></a>
+              <a href="#how">The crystal<span>Measured contacts between molecules</span></a>
+              <a href="#how">The cell<span>Why the red cell bends</span></a>
+            </div>
+            <div class="menu-col span-3">
+              <p class="t-label">Behind it</p>
+              <a href="#sources">Databases<span>Where every fact comes from</span></a>
+              <a href="#limits">Limits<span>What it does not do</span></a>
+            </div>
+            <a class="menu-card span-3 start-10" href="#how">
+              <div class="panel"></div>
+              <span class="t-card">Sickle cell, end to end</span>
+              <span class="t-small muted">One letter, then a bent blood cell</span>
+            </a>
+          </div>
+        </div>
+      </div>
+      <div class="nav__item"><a class="nav__link" href="#who">Who it is for</a></div>
+      <div class="nav__item"><a class="nav__link" href="#sources">Sources</a></div>
+      <div class="nav__item"><a class="nav__link" href="#about">About</a></div>
+    </nav>
+    <a class="btn btn--primary nav__action" href="./explore/?v=HBB%20E7V">See the sickle cell story</a>
+    <button class="nav__toggle" type="button" aria-label="Menu" aria-expanded="false"><span></span></button>
+  </div>
+</header>
+
+<main id="top">
+
+  <section class="hero hero--centred" data-enter aria-labelledby="hero-h">
+    <div class="wrap"><div class="hero-text">
+      <div class="hero__c">
+        <a class="pill" href="#sources"><span>Built on four public databases</span><span class="muted">Ensembl, UniProt, AlphaFold, ClinVar</span></a>
+        <h1 id="hero-h">Protein variant explorer for students and researchers</h1>
+        <p class="hero__lead">Type a gene and a variant. The tool reads the public databases, puts the change on the protein's predicted 3D shape, and zooms from that one building block out to a whole blood cell.</p>
+        <div class="btn-row"><a class="btn btn--primary" href="./explore/?v=HBB%20E7V">See the sickle cell story</a><a class="btn btn--secondary" href="./explore/">Open the explorer</a></div>
+      </div>
+      <div class="hero__window" role="img" aria-label="The explorer showing the sickle cell variant: a bent red blood cell beside the written explanation">
+        <div class="ly-piece d-win" aria-hidden="true">
+          <div class="d-win__bar"><span class="d-win__dots"><i></i><i></i><i></i></span><span><b>Sickle cell</b> · HBB p.Glu6Val · rs334</span><span class="sp"></span></div>
+          <div class="d-win__body">
+            <img class="shot" src="/product-sickle-cell.png" width="1280" height="760" alt="">
+          </div>
+        </div>
+      </div>
+    </div></div>
+  </section>
+
+  <section id="how" style="--h: 1" aria-labelledby="how-h">
+    <div class="wrap">
+      <h2 id="how-h">From one letter to a bent cell</h2>
+      <p class="t-lead">A variant table tells you a letter changed at position 6. It does not show you why a person's blood cells change shape. The explorer walks that distance in one continuous move.</p>
+      <div class="grid">
+        <article class="card span-4">
+          <h3 class="t-card">Drag the swap into place</h3>
+          <p>Glutamate shrinks away and valine takes its place on the protein's surface. The shapes between are worked out beforehand, so the slider moves at once.</p>
+        </article>
+        <article class="card span-4">
+          <h3 class="t-card">Meet the measured contacts</h3>
+          <p>The new oily patch lets molecules lock onto each other. That stage is the crystal structure 2HBS, as it was measured in a laboratory, not a drawing.</p>
+        </article>
+        <article class="card span-4">
+          <h3 class="t-card">Pull back to the cell</h3>
+          <p>The camera keeps going until a whole red blood cell fills the screen and the protein is a speck. The distance covered is about four orders of magnitude.</p>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <section id="who" style="--h: 1" aria-labelledby="who-h">
+    <div class="wrap">
+      <h2 id="who-h">Who it is for</h2>
+      <div class="grid">
+        <article class="card span-4">
+          <h3 class="t-card">Students meeting variants</h3>
+          <p>A first course gives you notation like p.Glu6Val. This gives you the thing the notation describes.</p>
+        </article>
+        <article class="card span-4">
+          <h3 class="t-card">Science communicators</h3>
+          <p>Every view is a link. Send someone the exact moment in the zoom you want them to look at.</p>
+        </article>
+        <article class="card span-4">
+          <h3 class="t-card">Anyone who read about sickle cell</h3>
+          <p>The most famous single-letter change in human genetics, on screen and in your hands.</p>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <section id="sources" style="--h: 1" class="bg-paper" aria-labelledby="sources-h">
+    <div class="wrap">
+      <h2 id="sources-h">Where every fact comes from</h2>
+      <p class="t-lead">Nothing on screen is invented, and a prediction is never dressed up as a measurement. Each stage of the zoom names its own source while you are looking at it.</p>
+      <div class="marquee-row" data-moment="marquee-row" data-items="Ensembl VEP · AlphaFold DB · UniProt · ClinVar · AlphaMissense · PDB 2HBS · Evans and Fung geometry"></div>
+      <div class="grid">
+        <article class="card span-6">
+          <h3 class="t-card">Predicted, and labelled as predicted</h3>
+          <p>The protein's shape is an AlphaFold prediction and the severity score is AlphaMissense, an AI. Both say so on the page.</p>
+        </article>
+        <article class="card span-6">
+          <h3 class="t-card">Measured, and labelled as measured</h3>
+          <p>The crystal packing comes from PDB entry 2HBS, deoxyhaemoglobin S. The blood cell is drawn from published geometry.</p>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <section id="limits" style="--h: 1" aria-labelledby="limits-h">
+    <div class="wrap">
+      <h2 id="limits-h">What it does not do</h2>
+      <p class="t-lead">The explorer reads what public databases already record about a change. It is a learning tool, and it cannot tell you anything about your own health. Today it draws the full zoom for the variants in its gallery; a search for any other gene gives you the explanation and the structure on their own.</p>
+    </div>
+  </section>
+
+  <section id="about" style="--h: 1" aria-labelledby="about-h">
+    <div class="wrap">
+      <h2 id="about-h">About</h2>
+      <div class="grid">
+        <div class="span-7">
+          <p class="t-lead">I am Nick Lendrum, 22, a student at Stellenbosch University in the Western Cape, studying bioinformatics.</p>
+          <p>I built this to sharpen my own skills and to be useful to the schools, universities, researchers and professionals working in the field. What sits in verified public databases is hard to read across disciplines, and I wanted the molecular change and the cellular result in one place, so one person can show another what a mutation does.</p>
+          <div class="btn-row"><a class="btn btn--secondary" href="https://github.com/NALendrum/protein-variant-explorer">Read the code on GitHub</a></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="close close--type" style="--h: 1" aria-labelledby="close-h">
+    <div class="wrap">
+      <h2 id="close-h" class="t-display">One letter. A different cell.</h2>
+      <div class="btn-row"><a class="btn btn--primary" href="./explore/?v=HBB%20E7V">See the sickle cell story</a></div>
+    </div>
+  </section>
+
+</main>
+
+<footer class="footer closing footer--statement" id="contact">
+  <div class="wrap">
+    <p class="t-display footer__statement">Protein Variant Explorer</p>
+    <div class="footer__rows">
+      <nav class="footer__nav" aria-label="Footer">
+        <a href="#how">How it works</a>
+        <a href="#who">Who it is for</a>
+        <a href="#sources">Sources</a>
+        <a href="#about">About</a>
+        <a href="./explore/">Open the explorer</a>
+        <a href="https://github.com/NALendrum/protein-variant-explorer">GitHub</a>
+      </nav>
+      <p class="t-small muted">Stellenbosch, Western Cape</p>
+      <p class="t-small muted">Data from Ensembl, UniProt, AlphaFold DB, ClinVar and the Protein Data Bank. For learning only, not medical advice.</p>
+    </div>
+  </div>
+</footer>
+
+<script type="module" src="/assets/system.js"></script>
+</body>
+</html>
