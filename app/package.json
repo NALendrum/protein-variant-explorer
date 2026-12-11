@@ -6,7 +6,8 @@
     "build": "tsc -p . && vite build",
     "preview": "vite preview",
     "deploy": "npm run build && wrangler deploy",
-    "test": "vitest run"
+    "test": "vitest run",
+    "prototype:compare": "vite --open /explore/prototype-compare.html"
   },
   "dependencies": {
     "molstar": "^5.13.1"
