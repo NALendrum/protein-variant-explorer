@@ -18,3 +18,6 @@ Three tiers with clear ownership:
 - Repeat views are instant and cheap: facts and narration are cached per variant; gallery structures are served from storage, not recomputed.
 - The app is no longer purely static — there is now an edge function and a database to deploy and keep healthy. This is a deliberate, bounded cost accepted for the AI and pre-compute features; a plain variant with no narration still works if the Worker is cold (the client can fall back to the template explanation from decision 4's machinery, which still exists).
 - Free search remains fully functional without any pre-computed data via the schematic swap (decision 11), so the Supabase tier is an accelerator, not a hard dependency for the long tail.
+
+## Amendment (2026-12-11)
+For v1 of AI narration, the per-variant narration cache lives in **Cloudflare Workers KV**, not Supabase: no Supabase project exists yet, and KV is one binding on the Worker that already exists, so there is no second service to keep healthy. Narration is generated for gallery variants only. Supabase remains the intended home for the gallery structures, the gallery table and a fact cache, and returns when those move out of the static `public/` folder. The three-tier split itself is unchanged.

@@ -18,6 +18,8 @@ A public web app: type a gene and a variant, see where the change sits on the pr
 - **Scrollytelling onboarding**: a scroll-driven walkthrough (sequence → fold → mutated residue → consequence) that teaches a newcomer the story of one variant.
 - **AI narration**: a short, plain-language story generated from the already-fetched structured facts. It may only reword those facts, never introduce biology of its own, and is always shown beside the raw facts with a visible "AI-worded" label.
 - **Atom-to-cell zoom**: the hero's third beat — a continuous "powers of ten" camera pull-back from the mutated residue → one haemoglobin → a polymerising clump → a whole sickled red blood cell, showing the causal chain from one swapped building block to a deformed cell in one motion.
+- **Story**: a gallery entry that carries every beat: the morph and the atom-to-cell zoom out to the cell. Only sickle cell is a Story, because only it has an honest cell-scale consequence to show.
+- **Morph entry**: a gallery entry that carries beats 1-2 only (the placed change and the scrubbable morph), with no zoom past the molecule. The tool says so on screen rather than inventing a cell stage.
 - **Scrubber**: a slider that lets the learner drag the morph back and forth by hand rather than only playing it — agency over animation.
 - **What-if dial**: an at-site control to try other substitutions on the hero residue (e.g. Glu→Asp keeps the charge, no sickling; only Glu→Val breaks it), teaching that the specific chemistry matters. The on-ramp into mutate-and-see.
 - **Oracle (test oracle)**: a trusted reference (PyMOL / FoldX output) that a later from-scratch mutant-structure builder is validated against — the builder is "green" when its rotamer matches the reference within tolerance.
@@ -75,6 +77,8 @@ A public web app: type a gene and a variant, see where the change sits on the pr
 25. **The sickled red blood cell is generated parametrically in code** (2026-12-11), from the published biconcave-disc geometry, deformed for the sickled form. Not a hand-modelled Blender asset: this keeps the repo asset-light, reproducible and testable like the mutant structure, and it is real published geometry rather than an artist's impression — which matters for the learner audience (decision 19d).
 
 26. **The fibre uses real crystal contacts: `symmetryMatesStructure()` on PDB 2HBS** (2026-12-11), the experimentally determined sickle-fibre structure in which the Val6 contact is genuine. Clearly labelled as an experimental structure, distinct from the AlphaFold prediction. Falls back to synthetic helical instance transforms only if the symmetry expansion does not read well visually.
+
+27. **Next effort: gallery expansion, AI narration, comparison view** (2026-12-11). The map's destination is redrawn to: live on the Worker, a gallery of 4-6 variants with scrubbable morphs, fact-grounded AI narration on every gallery variant, and a comparison view of two variants side by side. New gallery variants are **Morph entries** (KRAS G12V first, then HBB E6K, TP53 R175H, BRAF V600E); sickle cell stays the one **Story**. Narration is gallery-only for v1, cached in Workers KV (ADR 0003 amended), with a deterministic no-new-claim guardrail test. The comparison view v1 compares two changes at the same position (HBB E6V vs E6K), synced cameras and one shared scrubber.
 
 ## Open questions
 - (none — design tree complete; next step is the slice-(a) morph task breakdown)
