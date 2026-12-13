@@ -1,7 +1,6 @@
 import 'molstar/lib/mol-plugin-ui/skin/light.scss';
 import './style.css';
-import { fetchAlphaFold, fetchFeatures, fetchVep } from './api';
-import { explain, placeOnProtein } from './explain';
+import { explain } from './explain';
 import { GALLERY, beatsFor, findGalleryEntry, morphOnlyNote, numberingNote, siteConfidenceNote, zoomsToCell, type GalleryEntry } from './gallery';
 import type { Beat } from './morph';
 import { beatAt } from './morph';
@@ -9,6 +8,7 @@ import { stageAt, zoomProgress } from './zoom';
 import { parseVariant, AA_NAME } from './parse';
 import { fetchNarration, narrationHtml } from './narration-view';
 import { emptyStateHtml, friendlyError, loadingHtml } from './states';
+import { NotMissenseError, fetchVariantFacts } from './variant-facts';
 import { onFibreSkipped, showMorph, showVariant } from './viewer';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -106,7 +106,13 @@ async function run(query: string) {
     const v = parseVariant(entry ? entry.query : query);
     const heading = entry ? `${entry.title} — ${entry.displayLabel}` : `${v.gene} ${v.label}`;
     setLoading(`Asking Ensembl about ${v.gene} ${v.label}…`);
-    const vep = await fetchVep(v).catch((e: Error) => {
+    // One loader for the page, the Worker and the comparison (#32). A
+    // gallery entry goes in as itself; a free search as its parsed change.
+    const facts = await fetchVariantFacts(entry ?? v, {
+      onProteinLookup: () =>
+        setLoading('Fetching the 3D shape from AlphaFold and known important regions from UniProt…'),
+    }).catch((e: Error) => {
+      if (e instanceof NotMissenseError) return e;
       if (/does not match input sequence/.test(e.message)) {
         throw new Error(`Position ${v.pos} in ${v.gene}'s main protein isn't ${AA_NAME[v.ref]}. Check the numbering: some older ` +
           'papers count differently (sickle cell is E6V in old numbering but E7V today, because the first building block is now counted).');
@@ -114,7 +120,8 @@ async function run(query: string) {
       throw e;
     });
 
-    if (vep.consequence !== 'missense_variant') {
+    if (facts instanceof NotMissenseError) {
+      const { vep } = facts;
       // Truncating card and lost-section view come in the next slice (decision 3).
       panel.innerHTML = `<h2>${heading}</h2>
         <p>Ensembl classifies this as <b>${vep.consequence.replace(/_/g, ' ')}</b>. This first prototype only
@@ -123,17 +130,15 @@ async function run(query: string) {
       return;
     }
 
-    setLoading('Fetching the 3D shape from AlphaFold and known important regions from UniProt…');
-    const [af, uni] = await Promise.all([fetchAlphaFold(vep.uniprot), fetchFeatures(vep.uniprot)]);
-
+    const { vep, placement: place } = facts;
+    const af = facts.alphaFold!; // asked for: the page never passes alphaFold: false
     const seqRes = af.sequence[v.pos - af.sequenceStart];
     if (seqRes !== v.ref) {
       throw new Error(`Position ${v.pos} in ${v.gene}'s main protein is ${AA_NAME[seqRes] ?? seqRes}, not ${AA_NAME[v.ref]}. ` +
         'Check the numbering (some older papers count differently, e.g. sickle cell is E6V in old numbering but E7V today).');
     }
 
-    const place = placeOnProtein(v.pos, uni.features);
-    const sentences = explain(v, af.description, vep, place, entry?.historicalPos ?? v.pos);
+    const sentences = explain(v, facts.proteinName, vep, place, entry?.historicalPos ?? v.pos);
     const lowConfidence = af.globalPlddt < 70;
 
     const note = entry ? numberingNote(entry) : '';

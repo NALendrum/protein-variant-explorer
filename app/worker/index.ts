@@ -9,11 +9,8 @@
 // (ADR 0003), and an open wildcard would let any site on the internet spend
 // it for us.
 
-import { fetchFeatures, fetchVep } from '../src/api';
-import { placeOnProtein } from '../src/explain';
-import { narrationFacts } from '../src/facts';
 import type { GalleryEntry } from '../src/gallery';
-import { parseVariant } from '../src/parse';
+import { fetchVariantFacts, variantNarrationFacts } from '../src/variant-facts';
 import { corsHeaders, isAllowedOrigin } from './cors';
 import { type KvStore, narrate, workersAiModel } from './narration';
 
@@ -25,12 +22,9 @@ export interface Env {
 
 /** The same facts the page shows, fetched from the same public services. */
 async function loadFacts(entry: GalleryEntry) {
-  const v = parseVariant(entry.query);
-  const vep = await fetchVep(v);
-  // UniProt, not AlphaFold DB, for the protein's name: AlphaFold DB answers
-  // 403 to requests from a Worker.
-  const uni = await fetchFeatures(vep.uniprot);
-  return narrationFacts(entry, v, vep, uni.proteinName ?? v.gene, placeOnProtein(v.pos, uni.features));
+  // No AlphaFold DB: it answers 403 to requests from a Worker, so the
+  // protein's name comes from UniProt.
+  return variantNarrationFacts(entry, await fetchVariantFacts(entry, { alphaFold: false }));
 }
 
 export default {

@@ -3,8 +3,11 @@
 
 import type { ProteinChange } from './parse';
 
-async function getJson<T>(url: string, what: string): Promise<T> {
-  const res = await fetch(url, { headers: { Accept: 'application/json' } });
+/** The fetch to use; injectable so tests run offline. Called bare, never as a method, so the global keeps its `this`. */
+export type Fetch = typeof fetch;
+
+async function getJson<T>(url: string, what: string, fetchImpl: Fetch = fetch): Promise<T> {
+  const res = await fetchImpl(url, { headers: { Accept: 'application/json' } });
   if (!res.ok) {
     let detail = '';
     try { detail = (await res.json()).error ?? ''; } catch { /* ignore */ }
@@ -24,10 +27,10 @@ export interface VepResult {
 }
 
 /** Ensembl VEP: what does this change do, which protein is it on, and what do AlphaMissense and ClinVar say? */
-export async function fetchVep(v: ProteinChange): Promise<VepResult> {
+export async function fetchVep(v: ProteinChange, fetchImpl: Fetch = fetch): Promise<VepResult> {
   const url = `https://rest.ensembl.org/vep/human/hgvs/${encodeURIComponent(v.hgvs)}` +
     '?content-type=application/json&canonical=1&uniprot=1&AlphaMissense=1';
-  const data = await getJson<any[]>(url, 'Ensembl VEP');
+  const data = await getJson<any[]>(url, 'Ensembl VEP', fetchImpl);
   const hit = data[0];
   const tc = (hit.transcript_consequences ?? []).find((t: any) => t.canonical === 1)
     ?? hit.transcript_consequences?.[0];
@@ -75,8 +78,8 @@ export interface AlphaFoldEntry {
 }
 
 /** AlphaFold DB: where is the predicted 3D model for this protein? */
-export async function fetchAlphaFold(uniprot: string): Promise<AlphaFoldEntry> {
-  const data = await getJson<any[]>(`https://alphafold.ebi.ac.uk/api/prediction/${uniprot}`, 'AlphaFold DB');
+export async function fetchAlphaFold(uniprot: string, fetchImpl: Fetch = fetch): Promise<AlphaFoldEntry> {
+  const data = await getJson<any[]>(`https://alphafold.ebi.ac.uk/api/prediction/${uniprot}`, 'AlphaFold DB', fetchImpl);
   const e = data.find(d => d.uniprotAccession === uniprot) ?? data[0];
   return {
     cifUrl: e.bcifUrl ?? e.cifUrl,
@@ -93,9 +96,11 @@ const FEATURE_FIELDS = ['ft_domain', 'ft_dna_bind', 'ft_act_site', 'ft_binding',
   'ft_zn_fing', 'ft_motif', 'ft_region'].join(',');
 
 /** UniProt: which parts of the protein are known to matter? */
-export async function fetchFeatures(uniprot: string): Promise<{ functionText?: string; proteinName?: string; features: Feature[] }> {
+export async function fetchFeatures(
+  uniprot: string, fetchImpl: Fetch = fetch,
+): Promise<{ functionText?: string; proteinName?: string; features: Feature[] }> {
   const data = await getJson<any>(
-    `https://rest.uniprot.org/uniprotkb/${uniprot}.json?fields=${FEATURE_FIELDS},cc_function,protein_name`, 'UniProt');
+    `https://rest.uniprot.org/uniprotkb/${uniprot}.json?fields=${FEATURE_FIELDS},cc_function,protein_name`, 'UniProt', fetchImpl);
   const features: Feature[] = (data.features ?? []).map((f: any) => ({
     type: f.type, start: f.location.start.value, end: f.location.end.value, description: f.description ?? '',
   }));
