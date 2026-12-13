@@ -6,6 +6,16 @@
 // position, which model to show and how to blend the two representations.
 // Keeping that decision here (and free of Mol*) is what makes it testable.
 
+/**
+ * How a morph trajectory becomes a Mol* structure. `dynamicBonds` makes Mol*
+ * recompute bonds for each frame: by default it keeps frame 0's bonds for the
+ * whole trajectory, and in a morph the side chain's atoms are somewhere else
+ * entirely by the last frame (#35). Bonds are found by distance, and Mol*
+ * skips zero-length pairs, so an atom collapsed onto the root bonds only
+ * along the root's own bonds and draws nothing extra.
+ */
+export const MORPH_STRUCTURE = { name: 'model' as const, params: { dynamicBonds: true } };
+
 export interface MorphState {
   /** Which model of the pre-computed trajectory to display. */
   modelIndex: number;

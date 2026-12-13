@@ -266,28 +266,54 @@ def mutate_residue(atoms: list[Atom], resseq: int, target: str) -> list[Atom]:
 def build_morph_frames(wt: list[Atom], mut: list[Atom], resseq: int, n: int = 9) -> list[list[Atom]]:
     """Interpolate wild type -> mutant in `n` frames with identical atom order.
 
-    Every frame carries the mutant's atom set (so the trajectory has a constant
-    atom count, which Mol* requires). Atoms shared with the wild type start at
-    their wild-type position; atoms that exist only in the mutant start folded
-    onto CB (or CA, when the wild type is a glycine with no CB) and grow
-    outward, which reads as the new side chain appearing.
+    Every frame carries the union of the two side chains, so the trajectory
+    has a constant atom count (which Mol* requires) and its first frame really
+    is the wild type and its last really is the mutant (#35):
+
+    - atoms in both move from their wild-type to their mutant position;
+    - mutant-only atoms start collapsed on the wild type's root (CB, or CA for
+      a glycine) and grow outward;
+    - wild-type-only atoms (Glu's OE1/OE2 when it becomes Val) shrink onto the
+      mutant's root and end there.
+
+    A collapsed atom sits exactly on the root atom, inside that atom's own
+    ball, so it is not seen. The residue takes the wild type's name for the
+    first half and the mutant's for the second, so a hover label matches
+    what is on screen.
     """
     if n < 2:
         raise ValueError("a morph needs at least 2 frames")
-    wt_site = {a["name"]: a["xyz"] for a in wt if a["resseq"] == resseq}
-    root = wt_site.get("CB", wt_site["CA"])
+    wt_site = {a["name"]: a for a in wt if a["resseq"] == resseq}
+    mut_site = {a["name"]: a for a in mut if a["resseq"] == resseq}
+    def root(site: dict[str, Atom]) -> np.ndarray:
+        return site["CB"]["xyz"] if "CB" in site else site["CA"]["xyz"]
+
+    wt_root, mut_root = root(wt_site), root(mut_site)
+    wt_only = [a for a in wt if a["resseq"] == resseq and a["name"] not in mut_site]
+    wt_name = next(iter(wt_site.values()))["resname"]
+    mut_name = next(iter(mut_site.values()))["resname"]
+    # The wild-type-only atoms follow the residue's last atom, so the residue
+    # stays contiguous in the file.
+    last_site = max(i for i, a in enumerate(mut) if a["resseq"] == resseq)
+
+    def lerp(a: np.ndarray, b: np.ndarray, t: float) -> np.ndarray:
+        return np.asarray((1.0 - t) * a + t * b, dtype=float)
 
     frames: list[list[Atom]] = []
     for i in range(n):
         t = i / (n - 1)
+        resname = wt_name if t < 0.5 else mut_name
         frame: list[Atom] = []
-        for a in mut:
-            if a["resseq"] == resseq:
-                start = wt_site.get(a["name"], root)
-                xyz = (1.0 - t) * start + t * a["xyz"]
-            else:
-                xyz = a["xyz"]
-            frame.append({**a, "xyz": np.asarray(xyz, dtype=float)})
+        for k, a in enumerate(mut):
+            if a["resseq"] != resseq:
+                frame.append({**a, "xyz": np.asarray(a["xyz"], dtype=float)})
+                continue
+            start = wt_site[a["name"]]["xyz"] if a["name"] in wt_site else wt_root
+            frame.append({**a, "resname": resname, "xyz": lerp(start, a["xyz"], t)})
+            if k == last_site:
+                for w in wt_only:
+                    frame.append({**mut_site["CA"], "name": w["name"], "element": w["element"],
+                                  "bfac": w["bfac"], "resname": resname, "xyz": lerp(w["xyz"], mut_root, t)})
         frames.append(frame)
     return frames
 

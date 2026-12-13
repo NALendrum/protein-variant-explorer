@@ -37,7 +37,7 @@ import { MolScriptBuilder as MS } from 'molstar/lib/mol-script/language/builder'
 import { AssetManager } from 'molstar/lib/mol-util/assets';
 import { Color } from 'molstar/lib/mol-util/color';
 import { type CameraPose, RELATIVE_FRAMES, type Slot, createCameraSync, frameAt } from './dual-frames';
-import { morphState } from './morph';
+import { MORPH_STRUCTURE, morphState } from './morph';
 
 export type { Slot } from './dual-frames';
 
@@ -182,7 +182,7 @@ export async function createDualViewer(host: HTMLElement): Promise<DualViewer> {
     const data = await plugin.builders.data.download({ url: source.morphUrl }, { state: { isGhost: true } });
     const trajectory = await plugin.builders.structure.parseTrajectory(data, 'pdb');
     const model = await plugin.builders.structure.createModel(trajectory, { modelIndex: 0 });
-    const structure = await plugin.builders.structure.createStructure(model);
+    const structure = await plugin.builders.structure.createStructure(model, MORPH_STRUCTURE);
     await plugin.builders.structure.representation.applyPreset(structure, 'polymer-cartoon');
 
     // The changed building block, drawn as atoms so the swap is visible.

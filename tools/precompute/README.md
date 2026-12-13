@@ -7,7 +7,7 @@ A glycine wild type has no CB, so one is built at ideal geometry first.
 
 ```bash
 python3 place.py            # writes into app/public/structures
-python3 -m unittest test_place   # 61 geometry/trajectory/entry tests
+python3 -m unittest test_place   # 66 geometry/trajectory/entry tests
 ```
 
 Requires `numpy` only.
@@ -37,6 +37,16 @@ The target residue must be in `IDEAL`: Val, Lys, Glu, His today. Each lists a
 few common rotamers; the placer keeps the one with the most room (a tiny
 rotamer library, not a full one). `place.py` prints each site's pLDDT: record it
 as `sitePlddt` on the gallery entry, which says a value under 70 on screen.
+
+## Morph frames
+
+Every frame carries both side chains (#35): atoms in both move, mutant-only
+atoms grow out of the wild type's CB (or CA for glycine), and wild-type-only
+atoms shrink onto the mutant's CB. So frame 0 *is* the wild type and the last
+frame *is* the mutant, and two morphs at one position start identical. The
+residue takes the wild type's name for the first half of the frames and the
+mutant's for the second. The viewers set Mol*'s `dynamicBonds`, so bonds are
+recomputed per frame rather than kept from frame 0.
 
 ## Outputs
 

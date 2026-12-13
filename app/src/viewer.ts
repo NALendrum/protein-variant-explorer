@@ -11,7 +11,7 @@ import { Structure } from 'molstar/lib/mol-model/structure';
 import type { Feature } from './api';
 import { buildRbcMesh, toPly } from './cell';
 import { type LayerId, layerOpacity } from './layers';
-import { morphState } from './morph';
+import { MORPH_STRUCTURE, morphState } from './morph';
 import { END_RADIUS_A, cameraRadius, zoomProgress } from './zoom';
 
 /** The measured sickle-haemoglobin crystal; see CONTEXT decision 26. */
@@ -115,7 +115,7 @@ export async function showMorph(el: HTMLElement, opts: {
   const data = await plugin.builders.data.download({ url: opts.morphUrl }, { state: { isGhost: true } });
   const trajectory = await plugin.builders.structure.parseTrajectory(data, 'pdb');
   const model = await plugin.builders.structure.createModel(trajectory, { modelIndex: 0 });
-  const structure = await plugin.builders.structure.createStructure(model);
+  const structure = await plugin.builders.structure.createStructure(model, MORPH_STRUCTURE);
 
   await plugin.builders.structure.representation.applyPreset(structure, 'polymer-cartoon');
 

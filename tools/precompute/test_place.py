@@ -418,5 +418,82 @@ class TestMoreEntries(unittest.TestCase):
                 self.assertLess(os.path.getsize(p), 8 * 1024 * 1024, e["id"])
 
 
+class TestMorphStartsOnTheRealWildType(unittest.TestCase):
+    """#35: frame 0 is the wild type and the last frame the mutant, atom for atom.
+
+    Every frame carries the union of both side chains (a constant atom count,
+    which Mol* needs). Atoms a frame does not have yet, or no longer has, sit
+    collapsed on the residue's root (CB, or CA for a glycine) where they are
+    hidden inside that atom's own ball.
+    """
+
+    CASES = (
+        ("E6V", WT_PDB, HERO_RESSEQ, "VAL"),
+        ("E6K", WT_PDB, HERO_RESSEQ, "LYS"),
+        ("G12V", KRAS_WT_PDB, KRAS_RESSEQ, "VAL"),
+        ("R175H", TP53_WT_PDB, 175, "HIS"),
+    )
+
+    @classmethod
+    def setUpClass(cls):
+        cls.built = {}
+        for label, pdb, resseq, target in cls.CASES:
+            wt = parse_pdb(pdb)
+            mut = mutate_residue(wt, resseq, target)
+            cls.built[label] = (wt, mut, resseq, build_morph_frames(wt, mut, resseq, n=9))
+
+    @staticmethod
+    def site(struct, resseq):
+        return {a["name"]: a for a in struct if a["resseq"] == resseq}
+
+    @staticmethod
+    def root(site):
+        return site["CB"]["xyz"] if "CB" in site else site["CA"]["xyz"]
+
+    def test_first_frame_is_the_wild_type(self):
+        for label, (wt, _mut, resseq, frames) in self.built.items():
+            w, f0 = self.site(wt, resseq), self.site(frames[0], resseq)
+            with self.subTest(label):
+                self.assertTrue(set(w) <= set(f0), f"{label}: wild-type atoms missing from frame 0: {sorted(set(w) - set(f0))}")
+                for name, a in w.items():
+                    np.testing.assert_allclose(f0[name]["xyz"], a["xyz"], atol=1e-9)
+                for name in set(f0) - set(w):
+                    np.testing.assert_allclose(f0[name]["xyz"], self.root(w), atol=1e-9, err_msg=f"{label} {name}")
+                self.assertEqual({a["resname"] for a in f0.values()}, {next(iter(w.values()))["resname"]})
+
+    def test_last_frame_is_the_mutant(self):
+        for label, (_wt, mut, resseq, frames) in self.built.items():
+            m, fz = self.site(mut, resseq), self.site(frames[-1], resseq)
+            with self.subTest(label):
+                self.assertTrue(set(m) <= set(fz))
+                for name, a in m.items():
+                    np.testing.assert_allclose(fz[name]["xyz"], a["xyz"], atol=1e-9)
+                for name in set(fz) - set(m):
+                    np.testing.assert_allclose(fz[name]["xyz"], self.root(m), atol=1e-9, err_msg=f"{label} {name}")
+                self.assertEqual({a["resname"] for a in fz.values()}, {next(iter(m.values()))["resname"]})
+
+    def test_every_frame_has_the_same_atoms_in_the_same_order(self):
+        for label, (*_rest, frames) in self.built.items():
+            names = [(a["resseq"], a["name"]) for a in frames[0]]
+            with self.subTest(label):
+                for f in frames[1:]:
+                    self.assertEqual([(a["resseq"], a["name"]) for a in f], names)
+
+    def test_the_residue_is_renamed_once_at_the_midpoint(self):
+        for label, (wt, mut, resseq, frames) in self.built.items():
+            w = next(a["resname"] for a in wt if a["resseq"] == resseq)
+            m = next(a["resname"] for a in mut if a["resseq"] == resseq)
+            names = [next(a["resname"] for a in f if a["resseq"] == resseq) for f in frames]
+            with self.subTest(label):
+                self.assertEqual(names, [w] * 4 + [m] * 5)
+
+    def test_the_rest_of_the_protein_is_untouched(self):
+        for label, (_wt, mut, resseq, frames) in self.built.items():
+            others = [a for a in mut if a["resseq"] != resseq]
+            with self.subTest(label):
+                for f in (frames[0], frames[4], frames[-1]):
+                    self.assertEqual(len([a for a in f if a["resseq"] != resseq]), len(others))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
