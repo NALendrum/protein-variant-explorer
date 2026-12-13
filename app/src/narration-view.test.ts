@@ -53,3 +53,11 @@ describe('fetchNarration (#29)', () => {
     expect(await fetchNarration('x', base, async () => new Response('<html>'))).toEqual({ status: 'unavailable', reason: 'network' });
   });
 });
+
+describe('narrationHtml in a comparison (#34)', () => {
+  it('takes an id suffix so two narrations on one page keep unique ids', () => {
+    const html = narrationHtml({ status: 'ok', narration: 'W.', model: 'm', cached: true }, '-top');
+    expect(html).toContain('aria-labelledby="narration-h-top"');
+    expect(html).toContain('id="narration-h-top"');
+  });
+});

@@ -19,8 +19,13 @@
   <main>
     <div class="stage">
       <div id="viewer" role="region" aria-label="Interactive 3D view of the protein. The caption under the slider describes what is currently shown."></div>
+      <div id="compare-viewer" class="compare-viewer" role="region" hidden
+           aria-label="Two interactive 3D views of the same protein, one above the other. The caption under the slider describes both.">
+        <p class="frame-label frame-top" id="frame-top-label"></p>
+        <p class="frame-label frame-bottom" id="frame-bottom-label"></p>
+      </div>
       <div id="scrubber" class="scrubber" hidden>
-        <label for="morph">Make the swap</label>
+        <label for="morph" id="morph-label">Make the swap</label>
         <input id="morph" type="range" min="0" max="1" step="0.005" value="0"
                aria-describedby="beat" />
         <p id="beat" class="beat" aria-live="polite"></p>

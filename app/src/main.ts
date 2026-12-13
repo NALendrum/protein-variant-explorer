@@ -1,5 +1,8 @@
 import 'molstar/lib/mol-plugin-ui/skin/light.scss';
 import './style.css';
+import { compareCaption, compareCardHtml, compareHeaderHtml, compareHref, comparePartners, readComparePair, type ComparePair } from './compare';
+import { createDualViewer, type DualViewer } from './dual-viewer';
+import type { Slot } from './dual-frames';
 import { explain } from './explain';
 import { GALLERY, beatsFor, findGalleryEntry, morphOnlyNote, numberingNote, siteConfidenceNote, zoomsToCell, type GalleryEntry } from './gallery';
 import type { Beat } from './morph';
@@ -8,7 +11,7 @@ import { stageAt, zoomProgress } from './zoom';
 import { parseVariant, AA_NAME } from './parse';
 import { fetchNarration, narrationHtml } from './narration-view';
 import { emptyStateHtml, friendlyError, loadingHtml } from './states';
-import { NotMissenseError, fetchVariantFacts } from './variant-facts';
+import { NotMissenseError, fetchVariantFacts, fetchVariantFactsPair } from './variant-facts';
 import { onFibreSkipped, showMorph, showVariant } from './viewer';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -22,15 +25,18 @@ const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as 
 let morphBeats: Beat[] | undefined;
 let morphZooms = true;
 
-function renderCaption(t: number) {
+function singleCaption(t: number): string {
   const z = morphZooms ? zoomProgress(t) : 0;
-  if (z <= 0) {
-    beatEl.innerHTML = beatAt(t, morphBeats).caption;
-    return;
-  }
+  if (z <= 0) return beatAt(t, morphBeats).caption;
   const s = stageAt(z);
-  beatEl.innerHTML =
-    `<span class="scale">${s.scaleLabel}</span> ${s.caption} <span class="source">${s.source}</span>`;
+  return `<span class="scale">${s.scaleLabel}</span> ${s.caption} <span class="source">${s.source}</span>`;
+}
+
+/** What the caption under the slider says: one morph, or both in a comparison. */
+let captionFor: (t: number) => string = singleCaption;
+
+function renderCaption(t: number) {
+  beatEl.innerHTML = captionFor(t);
 }
 
 const form = $<HTMLFormElement>('search');
@@ -41,6 +47,31 @@ const viewerEl = $('viewer');
 const scrubberEl = $('scrubber');
 const morphInput = $<HTMLInputElement>('morph');
 const beatEl = $('beat');
+const compareEl = $('compare-viewer');
+const morphLabel = $('morph-label');
+
+/** The comparison's two-frame viewer (#33), alive only while comparing. */
+let dual: DualViewer | undefined;
+
+/**
+ * Back to the one-variant tool: the dual viewer and its WebGL context go, so
+ * the page never holds two contexts, and the link stops saying "compare".
+ */
+function leaveCompare() {
+  if (!dual && compareEl.hidden) return;
+  dual?.dispose();
+  dual = undefined;
+  compareEl.hidden = true;
+  viewerEl.hidden = false;
+  morphLabel.textContent = 'Make the swap';
+  captionFor = singleCaption;
+  const params = new URLSearchParams(location.search);
+  if (params.has('vs')) {
+    params.delete('vs');
+    params.delete('v');
+    history.replaceState(null, '', `${location.pathname}${params.size ? `?${params}` : ''}`);
+  }
+}
 
 /**
  * Wires the slider to the loaded morph. The slider fires far faster than the
@@ -98,6 +129,7 @@ let runId = 0;
 
 async function run(query: string) {
   const thisRun = ++runId;
+  leaveCompare();
   panel.innerHTML = '';
   try {
     // A curated entry wins: it knows the numbering Ensembl accepts, so someone
@@ -142,6 +174,7 @@ async function run(query: string) {
     const lowConfidence = af.globalPlddt < 70;
 
     const note = entry ? numberingNote(entry) : '';
+    const partners = entry ? comparePartners(entry) : [];
     const morphNote = entry ? morphOnlyNote(entry) : '';
     const siteNote = entry ? siteConfidenceNote(entry) : '';
     panel.innerHTML = `
@@ -149,6 +182,7 @@ async function run(query: string) {
       ${note ? `<p class="note">${note}</p>` : ''}
       ${morphNote ? `<p class="note">${morphNote}</p>` : ''}
       ${siteNote ? `<p class="note">${siteNote}</p>` : ''}
+      ${partners.map(p => `<p class="compare-link"><a href="${compareHref(entry!, p)}">Compare ${entry!.title} with ${p.title}</a>, the other change at this building block.</p>`).join('')}
       ${sentences.map(s => `<p>${s}</p>`).join('')}
       ${lowConfidence ? '<p class="note">AlphaFold is only moderately confident about this protein\'s overall shape, so treat the 3D picture as a sketch.</p>' : ''}
       <dl class="facts">
@@ -197,6 +231,72 @@ async function run(query: string) {
   }
 }
 
+/**
+ * The comparison (#34): two gallery changes at the same building block,
+ * stacked in one dual viewer with one slider, and a card each with live facts.
+ */
+async function runCompare(v: string, vs: string) {
+  const thisRun = ++runId;
+  const read = readComparePair(v, vs);
+  if (!read.ok) {
+    // Said, not rendered: a mismatched pair has no honest side-by-side.
+    leaveCompare();
+    detachScrubber?.();
+    scrubberEl.hidden = true;
+    panel.innerHTML = `<h2>These two can't be compared yet</h2><p>${read.message}</p>${emptyStateHtml()}`;
+    setStatus('');
+    return;
+  }
+  const pair: ComparePair = read.pair;
+  input.value = pair.top.query;
+  panel.innerHTML = `${compareHeaderHtml(pair)}
+    <div id="cmp-top">${compareCardHtml(pair.top, 'top', undefined)}</div>
+    <div id="cmp-bottom">${compareCardHtml(pair.bottom, 'bottom', undefined)}</div>
+    <p class="disclaimer">For learning only. This is not medical advice and can't tell you about your own health.</p>`;
+
+  // Facts load beside the morphs, and one failing card never blanks the other.
+  void fetchVariantFactsPair(pair.top, pair.bottom).then(outcomes => {
+    if (thisRun !== runId) return;
+    (['top', 'bottom'] as const).forEach((slot: Slot, i) => {
+      const entry = pair[slot];
+      const box = document.getElementById(`cmp-${slot}`);
+      if (!box) return;
+      box.innerHTML = compareCardHtml(entry, slot, outcomes[i]);
+      if (!outcomes[i].ok) return;
+      void fetchNarration(entry.id, location.href).then(n => {
+        const slotEl = document.getElementById(`narration-${slot}`);
+        if (thisRun === runId && slotEl) slotEl.innerHTML = narrationHtml(n, `-${slot}`);
+      });
+    });
+  });
+
+  try {
+    detachScrubber?.();
+    scrubberEl.hidden = true;
+    viewerEl.hidden = true;
+    compareEl.hidden = false;
+    $('frame-top-label').textContent = `Top: ${pair.top.title}, ${pair.top.displayLabel}`;
+    $('frame-bottom-label').textContent = `Bottom: ${pair.bottom.title}, ${pair.bottom.displayLabel}`;
+    setLoading('Loading both morphs…');
+    dual ??= await createDualViewer(compareEl);
+    const viewer = dual;
+    const pos = (e: typeof pair.top) => parseVariant(e.query).pos;
+    await Promise.all((['top', 'bottom'] as const).map(slot => viewer.load(slot, {
+      morphUrl: pair[slot].structures!.morph, frames: pair[slot].structures!.frames, pos: pos(pair[slot]),
+    })));
+    if (thisRun !== runId) return;
+    viewer.focusSites();
+    captionFor = t => compareCaption(t, pair);
+    morphLabel.textContent = 'Make both swaps';
+    wireScrubber(t => viewer.setProgress(t));
+    setStatus('');
+  } catch (e) {
+    const fe = friendlyError(e as Error);
+    status.className = 'status error';
+    status.innerHTML = `<b>${fe.title}.</b> ${fe.hint}`;
+  }
+}
+
 // Build the gallery from the curated list, so there is one source of truth.
 const galleryEl = $('gallery');
 galleryEl.innerHTML = GALLERY.map(
@@ -220,7 +320,10 @@ onFibreSkipped(() => {
   }
 });
 
-const fromUrl = new URLSearchParams(location.search).get('v');
-if (fromUrl) { input.value = fromUrl; run(fromUrl); }
+const params = new URLSearchParams(location.search);
+const fromUrl = params.get('v');
+const versus = params.get('vs');
+if (fromUrl && versus) void runCompare(fromUrl, versus);
+else if (fromUrl) { input.value = fromUrl; run(fromUrl); }
 else panel.innerHTML = emptyStateHtml();
 

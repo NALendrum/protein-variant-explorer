@@ -16,10 +16,11 @@ const WHY: Record<Extract<NarrationView, { status: 'unavailable' }>['reason'], s
   network: 'the summary service couldn\u2019t be reached',
 };
 
-export function narrationHtml(v: NarrationView): string {
+/** `idSuffix` keeps ids unique when a page shows two narrations (the comparison, #34). */
+export function narrationHtml(v: NarrationView, idSuffix = ''): string {
   if (v.status === 'ok') {
-    return `<section class="narration" aria-labelledby="narration-h">
-        <h3 id="narration-h">In plain words <span class="ai-tag">AI-worded</span></h3>
+    return `<section class="narration" aria-labelledby="narration-h${idSuffix}">
+        <h3 id="narration-h${idSuffix}">In plain words <span class="ai-tag">AI-worded</span></h3>
         <p>${escapeHtml(v.narration)}</p>
         <p class="narration-note">Reworded by an AI model from the facts on this page, and checked to add nothing new. The facts are the source.</p>
       </section>`;
