@@ -9,3 +9,7 @@ cd app && npx vitest run
 
 # Production build (slowest; catches bundler/asset errors tsc misses)
 cd app && npx vite build
+
+# Deploy dry-run: bundles the Worker and reads wrangler.jsonc exactly as Cloudflare will,
+# uploads nothing. Green here + red "Workers Builds" = a Cloudflare-side setting, not code.
+cd app && npx --no-install wrangler deploy --dry-run --outdir /tmp/wrangler-dry
