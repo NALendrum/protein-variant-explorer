@@ -15,5 +15,14 @@
   // Per-variant narration cache, keyed v1:<model>:<variant> (ADR 0003 amendment).
   "kv_namespaces": [
     { "binding": "NARRATION", "id": "4dc037ed3a74480b91425b13d4fb5c50" }
-  ]
+  ],
+  // Preview (non-production branch) builds. Separate KV namespace so previews
+  // never read or write the production narration cache. Workers AI has no
+  // preview-only resource: previews spend real neurons on the same account.
+  "previews": {
+    "ai": { "binding": "AI" },
+    "kv_namespaces": [
+      { "binding": "NARRATION", "id": "2902d9c6add741bdb976825035a54647" }
+    ]
+  }
 }
