@@ -1,0 +1,25 @@
+# .agents/test-guard: tells scripts/agent-gate.sh which files are tests, source and gate.
+# Only the user edits this file. Format: <kind> <glob>. In globs, * also matches "/".
+# Precedence: protect, then test, then source. Everything else (docs, notes) is unguarded.
+
+# Tests. Existing (committed) tests are locked; new test files may be written freely.
+test *.test.*
+test *.spec.*
+
+# Source. Editable only after a recorded red run: scripts/agent-gate.sh red
+source app/src/*
+source app/worker/*
+source app/scripts/*
+source app/index.html
+
+# The gate itself. Existing files are read-only for the agent; CI flags any change.
+protect .agents/checks
+protect .agents/test-guard
+protect scripts/verify.sh
+protect scripts/agent-gate.sh
+protect .github/workflows/*
+protect .claude/settings.json
+protect .pi/extensions/*
+
+# Red-first command. {tests} becomes the new or changed test files. It must FAIL to unlock.
+red cd app && npx vitest run {tests}

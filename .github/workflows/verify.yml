@@ -1,0 +1,39 @@
+# Installed by starter-skills as .github/workflows/verify.yml.
+# Two required checks for the main branch:
+#   verify        runs scripts/verify.sh, the same gate the agent runs locally
+#   locked-files  fails when a PR changes existing tests or gate files without your label
+# In Settings > Branches, protect main and require both status checks (see README).
+name: verify
+on:
+  push:
+    branches: [main]
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - run: npm ci
+        working-directory: app
+      - run: bash scripts/verify.sh
+
+  locked-files:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - run: bash scripts/agent-gate.sh locked-files "origin/${{ github.base_ref }}"
+        env:
+          PR_LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
