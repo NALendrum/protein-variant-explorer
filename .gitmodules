@@ -1,0 +1,3 @@
+[submodule ".agents/starter-skills"]
+	path = .agents/starter-skills
+	url = git@github.com:NALendrum/starter-skills.git

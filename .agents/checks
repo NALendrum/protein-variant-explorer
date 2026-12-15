@@ -1,0 +1,11 @@
+# .agents/checks: every line is a command verify.sh runs, cheapest first.
+# Lines starting with # are comments. Each runs from the repo root.
+
+# Type check (tsconfig has noEmit: true, so this type-checks without emitting)
+cd app && npx tsc -p .
+
+# Unit tests
+cd app && npx vitest run
+
+# Production build (slowest; catches bundler/asset errors tsc misses)
+cd app && npx vite build
