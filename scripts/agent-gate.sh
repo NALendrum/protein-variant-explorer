@@ -252,9 +252,12 @@ locked_files() {
   local root cfg status path labels
   local -a tests_changed=() gate_changed=()
   root="$(repo_root .)" || { echo "locked-files: not a git repository"; exit 1; }
-  # Read the rules from the base branch, so a branch cannot loosen them for itself.
-  cfg="$(git -C "$root" show "$base:.agents/test-guard" 2>/dev/null || read_config "$root" || true)"
-  [ -n "$cfg" ] || { echo "locked-files: no .agents/test-guard; nothing to check."; exit 0; }
+  git -C "$root" rev-parse --verify -q "$base^{commit}" >/dev/null ||
+    { echo "locked-files: base '$base' not found. Fetch it first (actions/checkout with fetch-depth: 0)."; exit 1; }
+  # Read the rules from the base branch only, so a branch cannot loosen them for itself.
+  # No rules on the base means this PR is the one adopting the gate: nothing existed to protect.
+  cfg="$(git -C "$root" show "$base:.agents/test-guard" 2>/dev/null || true)"
+  [ -n "$cfg" ] || { echo "LOCKED FILES OK: $base has no .agents/test-guard yet, so nothing is locked."; exit 0; }
 
   while IFS=$'\t' read -r status path; do
     [ -n "$path" ] || continue
